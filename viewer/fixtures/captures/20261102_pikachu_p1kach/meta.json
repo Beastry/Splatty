@@ -1,0 +1,20 @@
+{
+  "appVersion": "0.1.0 (1)",
+  "captureMode": "turntable",
+  "capturedAt": "2026-11-02T15:00:00+08:00",
+  "category": "figure",
+  "counts": {
+    "depth": 0,
+    "images": 18
+  },
+  "createdAt": "2026-11-02T15:00:00+08:00",
+  "folder": "20261102_pikachu_p1kach",
+  "id": "p1kach",
+  "name": "皮卡丘",
+  "notes": "fixture splat",
+  "posesValid": false,
+  "schemaVersion": 2,
+  "splatVersion": "v001",
+  "status": "ready",
+  "timeZone": "Asia/Shanghai"
+}

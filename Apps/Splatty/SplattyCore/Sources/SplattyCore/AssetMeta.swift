@@ -1,7 +1,7 @@
 import Foundation
 
 public enum AssetCategory: String, CaseIterable, Codable, Sendable, Identifiable {
-    case figure, badge, brick, toy, other
+    case figure, badge, brick, toy, cd, other
     public var id: String { rawValue }
 
     public var label: String {
@@ -10,6 +10,7 @@ public enum AssetCategory: String, CaseIterable, Codable, Sendable, Identifiable
         case .badge: "Badge 吧唧"
         case .brick: "Brick 积木"
         case .toy: "Toy 玩具"
+        case .cd: "CD 光盘"
         case .other: "Other 其他"
         }
     }
@@ -124,6 +125,8 @@ public struct AssetMeta: Codable, Sendable, Equatable, Identifiable {
     public var posesValid: Bool?
     /// v2: foreground masks saved with the shots, if any.
     public var masks: MaskInfo?
+    /// v3: jewel-case face capture. Present only when `captureMode` is `cd_faces`.
+    public var cd: CDCaptureRecord?
 
     public init(
         id: String,

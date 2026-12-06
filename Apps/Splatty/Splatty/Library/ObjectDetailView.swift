@@ -15,6 +15,8 @@ struct ObjectDetailView: View {
     @AppStorage(CaptureSettings.Keys.voice) private var voice = true
     @State private var captureController: CaptureController?
     @State private var turntableController: TurntableCaptureController?
+    @State private var cdController: CDCaptureController?
+    @State private var pendingCD: CDCaptureController?
     @State private var confirmReshoot = false
     @State private var confirmDelete = false
     @State private var exportItem: ExportItem?
@@ -41,8 +43,20 @@ struct ObjectDetailView: View {
             Section("信息") {
                 LabeledContent("类别", value: meta.category.label)
                 LabeledContent("状态") { StatusBadge(status: meta.status) }
+                if let mode = meta.captureMode {
+                    LabeledContent("拍摄方式", value: mode.label)
+                }
                 LabeledContent("照片", value: "\(meta.counts.images)")
-                LabeledContent("深度图", value: "\(meta.counts.depth)")
+                if let cd = meta.cd {
+                    LabeledContent("模板", value: "Jewel Case \(Int(cd.widthMM))×\(Int(cd.heightMM))×\(Int(cd.depthMM)) mm")
+                    LabeledContent("正面", value: cd.present.front ? "已拍" : "未拍")
+                    LabeledContent("背面", value: cd.present.back ? "已拍" : "未拍")
+                    LabeledContent("书脊", value: cd.present.spine ? "已拍" : "未拍")
+                    LabeledContent("碟面", value: cd.present.disc ? "已拍" : "未拍（可选）")
+                    LabeledContent("可以导出", value: cd.canExport ? "是" : "还差封面")
+                } else {
+                    LabeledContent("深度图", value: "\(meta.counts.depth)")
+                }
                 LabeledContent("创建时间", value: meta.createdAt)
                 if let c = meta.capturedAt { LabeledContent("最后拍摄", value: c) }
                 if let d = meta.device { LabeledContent("设备", value: "\(d.identifier) · iOS \(d.systemVersion)") }
@@ -58,24 +72,32 @@ struct ObjectDetailView: View {
                 Picker("拍摄方式", selection: $modeRaw) {
                     Text("转物体（桌面小物件）").tag(CaptureMode.turntable.rawValue)
                     Text("绕拍（大物件）").tag(CaptureMode.orbit.rawValue)
+                    Text("光盘封面").tag(CaptureMode.cdFaces.rawValue)
                 }
                 .pickerStyle(.inline)
-                Text(modeRaw == CaptureMode.orbit.rawValue
-                     ? "人绕着物体走一圈，适合放不上转盘的大物件。"
-                     : "人坐着不动，手机对准物体，用手或转盘转物体。手机背面朝不朝向你都行，倒拿也可以。")
-                    .font(.caption).foregroundStyle(.secondary)
-                Picker("拍摄张数", selection: $planPreset) {
-                    ForEach(CapturePlan.Preset.allCases) { p in
-                        Text(modeRaw == CaptureMode.orbit.rawValue ? CaptureStrings.presetLabel(p) : CaptureStrings.turntablePresetLabel(p))
-                            .tag(p.rawValue)
+                if modeRaw == CaptureMode.cdFaces.rawValue {
+                    Text("拍光盘盒的正面、背面和书脊。三面齐了就可以导出；碟面可选，不拍也不会挡住导出。标准 Jewel Case，约 142×125×10 毫米。瘦盒和纸套先共用这一套盒子。不跑 COLMAP，也不训练 3DGS。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text(CDStrings.glareTip)
+                        .font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Text(modeRaw == CaptureMode.orbit.rawValue
+                         ? "人绕着物体走一圈，适合放不上转盘的大物件。"
+                         : "人坐着不动，手机对准物体，用手或转盘转物体。手机背面朝不朝向你都行，倒拿也可以。")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker("拍摄张数", selection: $planPreset) {
+                        ForEach(CapturePlan.Preset.allCases) { p in
+                            Text(modeRaw == CaptureMode.orbit.rawValue ? CaptureStrings.presetLabel(p) : CaptureStrings.turntablePresetLabel(p))
+                                .tag(p.rawValue)
+                        }
                     }
+                    Toggle("语音提示（看不到屏幕时用）", isOn: $voice)
+                    Picker("图片格式", selection: $imageFormatRaw) {
+                        ForEach(ImageFormat.allCases) { f in Text(f.label).tag(f.rawValue) }
+                    }
+                    Toggle("高清照片", isOn: $highResolution)
+                    Toggle("保存 LiDAR 深度（如果有）", isOn: $depth)
                 }
-                Toggle("语音提示（看不到屏幕时用）", isOn: $voice)
-                Picker("图片格式", selection: $imageFormatRaw) {
-                    ForEach(ImageFormat.allCases) { f in Text(f.label).tag(f.rawValue) }
-                }
-                Toggle("高清照片", isOn: $highResolution)
-                Toggle("保存 LiDAR 深度（如果有）", isOn: $depth)
             }
             Section("导出") {
                 Button {
@@ -88,7 +110,9 @@ struct ObjectDetailView: View {
                     }
                 }
                 .disabled(exporting || meta.counts.images == 0)
-                Text("也可以在「文件」App → 我的 iPhone → Splatty 里找到。")
+                Text(meta.captureMode == .cdFaces
+                     ? "光盘的 zip 里是 faces/ 和 model.glb，不会跑 COLMAP。也可以在「文件」App → 我的 iPhone → Splatty 里找到。"
+                     : "也可以在「文件」App → 我的 iPhone → Splatty 里找到。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
@@ -104,6 +128,22 @@ struct ObjectDetailView: View {
         }
         .fullScreenCover(item: $turntableController, onDismiss: { store.reload() }) { controller in
             TurntableCaptureView(controller: controller)
+        }
+        .fullScreenCover(item: $cdController, onDismiss: {
+            store.reload()
+            if pendingCD?.wantsShare == true, let latest = store.asset(id: assetID) {
+                export(latest)
+            }
+            pendingCD = nil
+        }) { controller in
+            CDCaptureView(controller: controller)
+        }
+        .onAppear {
+            if let mode = meta.captureMode {
+                modeRaw = mode.rawValue
+            } else if meta.category == .cd, meta.counts.images == 0 {
+                modeRaw = CaptureMode.cdFaces.rawValue
+            }
         }
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])
@@ -138,6 +178,11 @@ struct ObjectDetailView: View {
             let controller = CaptureController(meta: meta, layout: store.layout(for: meta), settings: settings)
             controller.onMetaChanged = { [store] updated in store.update(updated) }
             captureController = controller
+        case .cdFaces:
+            let controller = CDCaptureController(meta: meta, layout: store.layout(for: meta))
+            controller.onMetaChanged = { [store] updated in store.update(updated) }
+            pendingCD = controller
+            cdController = controller
         }
     }
 
