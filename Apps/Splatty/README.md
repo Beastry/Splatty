@@ -107,6 +107,8 @@ does not change `meta.json`.
 
 **Export** — *Share .zip* zips the object folder with the system zipper
 (`NSFileCoordinator` `.forUploading`) and opens the share sheet → AirDrop to the Mac mini.
+The same section's **上传到局域网 Mac** builds that same zip and POSTs it to a Mac you
+type as `http://host:port` (no Bonjour). See [Upload a capture to the LAN](#upload-a-capture-to-the-lan).
 The folder is also visible in **Files → On My iPhone → Splatty → Splatty**
 (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`), and in Finder when the
 phone is connected by cable.
@@ -142,11 +144,31 @@ validation shows a readable message and does not leave a half-written folder. Th
 says the transfer is plaintext and only for a trusted LAN. The last typed address is
 kept in `UserDefaults` on the phone (`splatty.lanBaseURL`).
 
+**Upload a capture to the LAN** — object page, next to **分享 .zip**, **上传到局域网 Mac**.
+The Mac must already be running `serve_captures_http.py` (see `Mac/train/README.md`).
+Type the same `http://host:port` root the Mac printed (a trailing `/captures` is
+accepted and stripped). The app does not browse Bonjour. It zips the current object
+with the same `NSFileCoordinator` `.forUploading` call Share uses, then
+`POST`s that file to `/captures` as `application/zip` with the folder name in
+`Content-Disposition`. The Mac unpacks it with the `unpack_capture_zip.py` contract
+(tolerance 0) into its captures parent. Success shows the capture name and the
+absolute path. A timeout, a refused zip (not a zip, missing `transforms.json`,
+frame mismatch, unsafe name, or `cd_faces`), or a Mac that already has that folder
+shows the server's `error:` text and does not claim success. The phone does not
+write another library folder. The zip in tmp is deleted after the attempt. The
+upload waits up to 5 minutes. The last typed address is the same `UserDefaults`
+key as import (`splatty.lanBaseURL`).
+
+A `cd_faces` object can open the sheet, but the Mac rejects that zip: it is
+`faces/` and `model.glb`, not a training capture.
+
 iOS App Transport Security blocks cleartext `http://` to a numeric IP unless the app
 allows it. `Info.plist` sets `NSAllowsArbitraryLoads` and `NSAllowsLocalNetworking`
 for this typed address, and `NSLocalNetworkUsageDescription` for the local-network
-prompt. There is no TLS certificate and no account. Do not point the phone at a server
-you do not trust.
+prompt (download and upload). There is no TLS certificate and no account. Do not
+point the phone at a server you do not trust. The transfer is plaintext and only
+for a trusted LAN. Anyone who can reach the Mac's port can upload a Share zip
+into that captures folder.
 
 ## On-disk format
 
@@ -187,6 +209,7 @@ Use a matte, textured object on a textured surface, soft light. Ideally test on 
 - [ ] Files app → On My iPhone → Splatty → folder contains `raw/`, `transforms.json`,
       `meta.json`, `arkit/points3D.ply` (+ `depth/` on LiDAR)
 - [ ] Same LAN: Mac `serve_captures_http.py --host <LAN-IP>`, phone **从局域网导入**, type the printed `http://host:port`, import one ready capture. A wrong address or a `cd_faces` zip shows a readable error and does not create a library folder
+- [ ] Same LAN: object page **上传到局域网 Mac**, type the printed `http://host:port`, upload one Share zip. The Mac captures folder gains that capture. A bad address or a `cd_faces` object shows a readable error and does not leave a half-written capture on the Mac
 - [ ] Share .zip → AirDrop to the Mac → unzip → `python3 -m json.tool transforms.json` is valid,
       image count = frame count, open `points3D.ply` in MeshLab/Blender: points sit around the object
 - [ ] Mac: `msplat-train <folder> -n 2000` starts and converges to something recognisable

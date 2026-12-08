@@ -8,8 +8,8 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 ## From an iPhone Share .zip
 
 1. On the iPhone object page, tap **Share .zip** (system share sheet).
-2. AirDrop the `.zip` to this Mac.
-3. Unpack and check it (no msplat, no GPU):
+2. AirDrop the `.zip` to this Mac. On a trusted LAN you can skip AirDrop: **上传到局域网 Mac**, type the URL printed by `serve_captures_http.py`, and the phone POSTs that same zip. Details are under [Serve captures on the LAN](#serve-captures-on-the-lan).
+3. Unpack and check it (no msplat, no GPU). Skip this step when the phone uploaded over HTTP; the server already unpacked the zip and printed the capture path in its JSON response:
 
    ```bash
    python3 Mac/train/unpack_capture_zip.py ~/Downloads/20261017_pikachu_k7m2qx.zip
@@ -21,6 +21,8 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
    non-zero if `transforms.json` is missing or is not JSON, or if `frames` does not
    match the images sitting directly in `raw/` (`.jpg` / `.jpeg` / `.png` / `.heic` /
    `.heif`). Tolerance is **0** (exact). Dotfiles and `__MACOSX` are ignored.
+   `captureMode` or `capture_mode` `cd_faces` is refused when `meta.json` at the
+   zip root, or in the single wrapper folder, says so.
 4. Train with the printed path (setup below, once):
 
    ```bash
@@ -53,7 +55,7 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    The process prints `listening on http://192.168.1.10:8787/captures`. On the iPhone, Library **+** → **从局域网导入**, and type `http://192.168.1.10:8787` (the root, not `/captures`). Details and the `--bind-all` warning are under [Serve captures on the LAN](#serve-captures-on-the-lan).
 
-Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory; list: ready, failed, bad meta, and cd_faces folders; HTTP: a temp captures directory, urllib, and curl):
+Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory; list: ready, failed, bad meta, and cd_faces folders; HTTP: a temp captures directory, urllib, and curl, including a Share zip upload):
 
 ```bash
 python3 Mac/train/test_unpack_capture_zip.py
@@ -61,6 +63,7 @@ python3 Mac/train/test_finalize_train_output.py
 python3 Mac/train/test_pack_ready_capture_zip.py
 python3 Mac/train/test_list_captures.py
 python3 Mac/train/test_serve_captures_http.py
+python3 Mac/train/test_upload_capture_http.py
 ```
 
 ## Setup (once, no sudo)
@@ -229,7 +232,7 @@ python3 Mac/train/test_pack_ready_capture_zip.py
 
 ## Serve captures on the LAN
 
-`serve_captures_http.py` is the optional Mac → phone path when both machines are on a trusted LAN. It does not train, does not advertise itself with Bonjour, and does not accept uploads. AirDrop still works when you are not on that network.
+`serve_captures_http.py` is the optional LAN path in both directions when both machines are on a trusted network. It does not train and it does not advertise itself with Bonjour. AirDrop still works when you are not on that network. The phone can download a ready zip, and it can POST a Share zip that this process unpacks into the captures parent.
 
 ```bash
 python3 Mac/train/serve_captures_http.py [parent] [--host ADDRESS] [--port PORT] [--bind-all]
@@ -237,7 +240,7 @@ python3 Mac/train/serve_captures_http.py [parent] [--host ADDRESS] [--port PORT]
 
 `parent` defaults to `~/Splatty/captures`, the same directory `list_captures.py` reads. The default bind is **`127.0.0.1:8787`**, which only this Mac can open (the collection viewer already uses port 8765). Pass `--host` with this Mac's LAN address, for example `192.168.1.10`, and tell the phone that exact URL. `--port 0` asks the OS for a free port; the printed line is the URL to type.
 
-`0.0.0.0` and `::` are refused. `--bind-all` is the explicit switch that listens on every IPv4 interface. It prints a warning on stderr: this server has **no authentication and no TLS**. Anyone who can reach the port can list and download ready captures. Use it only on a trusted LAN. The phone must use the Mac's LAN IP, not `0.0.0.0`. Do not forward the port to the public internet.
+`0.0.0.0` and `::` are refused. `--bind-all` is the explicit switch that listens on every IPv4 interface. It prints a warning on stderr: this server has **no authentication and no TLS**. Anyone who can reach the port can list and download ready captures, and can upload a Share zip into the captures folder. Use it only on a trusted LAN. The phone must use the Mac's LAN IP, not `0.0.0.0`. Do not forward the port to the public internet.
 
 On success the process prints one stdout line, `listening on http://<host>:<port>/captures`, and serves until Ctrl-C (SIGINT) or SIGTERM, then exits 0. A missing parent, a refused wildcard bind, or a port that cannot be bound exits 1 and prints `error:` plus the reason on stderr. A bad flag (for example `--port no`) exits 2.
 
@@ -245,13 +248,15 @@ Endpoints:
 
 - `GET /captures` — JSON array of the same objects as `list_captures.py --packable --json`, plus `download`. `download` is `/captures/<name>.zip` with the folder name percent-encoded. `processing`, `failed`, `cd_faces`, hidden directories, and symlinks are not in the list.
 - `GET /captures/<name>.zip` — a ready zip from `pack_ready_capture_zip.pack` with `include_raw` left false. The zip holds `meta.json`, `cover.jpg` when present, and `splat/`. `raw/` is not included, and a query string cannot turn it on. A missing name is 404. A directory that fails the pack contract, including `cd_faces`, is 422 with a short `error:` text body. The capture directory is not modified.
+- `POST /captures` — a Share .zip, unpacked with `unpack_capture_zip.unpack` at tolerance 0 into this captures parent. The body is raw (`Content-Type: application/zip`, `application/octet-stream`, or `application/x-zip-compressed`) or `multipart/form-data` with one file part named `file`, `zip`, `capture`, or `share` (or the first part that has a filename). Send `Content-Length`, or `Transfer-Encoding: chunked` and no `Content-Length`. Optional `Content-Disposition: attachment; filename="<capture>.zip"` names a flat zip (no wrapper folder). A name with `/`, `\`, `..`, or a leading dot is 400 and nothing is written. One wrapper folder is peeled and its name wins, same as the unpack script. Success is **201** `application/json`: `{"name":"<capture>","path":"/absolute/capture"}`. A non-zip, missing `transforms.json`, a frame-count mismatch, a path that escapes the capture, or an existing folder is **400** with `error:` text. `captureMode` or `capture_mode` `cd_faces`, when `meta.json` at the zip root or in that single wrapper says so, is **422**. The received file and the unpack temp directory are removed on failure, and an existing capture is not overwritten. The body must be at most 8 GiB (413, and a too-large `Content-Length` is not read). A query string cannot change the tolerance.
 
 Stderr gets one short line per request (time, request line, status). Response bodies, zip bytes, and image files are not logged.
 
-On the iPhone, Library **+** → **从局域网导入**, type `http://<lan-address>:<port>`, pick a row, and the app hands the zip to the same importer as **导入训练结果**. The list waits up to 20 seconds. A zip waits up to 3 minutes, because the Mac packs `splat/` before the first byte. See `Apps/Splatty/README.md`.
+On the iPhone, Library **+** → **从局域网导入**, type `http://<lan-address>:<port>`, pick a row, and the app hands the zip to the same importer as **导入训练结果**. The list waits up to 20 seconds. A zip waits up to 3 minutes, because the Mac packs `splat/` before the first byte. To send a capture the other way, open the object page and tap **上传到局域网 Mac**, type the same root URL, and the app POSTs the Share zip. The upload waits up to 5 minutes. See `Apps/Splatty/README.md`.
 
 ```bash
 python3 Mac/train/test_serve_captures_http.py
+python3 Mac/train/test_upload_capture_http.py
 ```
 
 ## First pilot (2026-10-17, M4 Pro, 47 × 4032×3024, orbit, no masks)

@@ -317,14 +317,19 @@ class ServeCapturesHTTPTest(unittest.TestCase):
                 self.assertEqual(slash_status, 200)
                 self.assertIn(b"20261017_pikachu_k7m2qx", slash_body)
 
+                # POST /captures is the Share zip upload. A form body is not a zip
+                # and must not be stored or copied into the error page.
+                before = sorted(path.name for path in root.iterdir())
                 post = urllib.request.Request(server.base + "/captures", method="POST", data=COVER_SENTINEL)
                 try:
                     urllib.request.urlopen(post, timeout=2)
-                    self.fail("POST should fail")
+                    self.fail("POST of a form body should fail")
                 except urllib.error.HTTPError as exc:
-                    self.assertEqual(exc.code, 405)
+                    self.assertEqual(exc.code, 415)
                     posted = exc.read()
+                    self.assertTrue(posted.startswith(b"error: "))
                     self.assertNotIn(COVER_SENTINEL, posted)
+                self.assertEqual(sorted(path.name for path in root.iterdir()), before)
 
                 ready_status, _, ready_blob = http_get(server.base + "/captures/20261017_pikachu_k7m2qx.zip")
                 self.assertEqual(ready_status, 200)

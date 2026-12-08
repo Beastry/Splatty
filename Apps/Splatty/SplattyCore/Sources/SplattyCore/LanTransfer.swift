@@ -60,6 +60,17 @@ extension LanCaptureEntry: Decodable {
     }
 }
 
+/// `POST /captures` success body: the capture directory the Mac unpacked.
+public struct LanUploadReceipt: Equatable, Sendable {
+    public var name: String
+    public var path: String
+
+    public init(name: String, path: String) {
+        self.name = name
+        self.path = path
+    }
+}
+
 /// Fetch a packable list and download one ready zip from `serve_captures_http.py`.
 ///
 /// The base URL is the server root (`http://host:port`), typed by the user.
@@ -67,9 +78,12 @@ extension LanCaptureEntry: Decodable {
 /// the response is HTTP 200, the byte count matches Content-Length when that
 /// header is present, and the body starts with a zip local-file signature.
 /// Any other outcome throws and does not create `destination`.
+/// `uploadShareZip` posts a Share zip to the same server. It does not write a library folder.
 public enum LanTransfer {
     public static let defaultListTimeout: TimeInterval = 20
     public static let defaultDownloadTimeout: TimeInterval = 180
+    /// A Share zip can be large. The phone waits this long for the Mac to unpack it.
+    public static let defaultUploadTimeout: TimeInterval = 300
     private static let maxListBytes = 2_000_000
     private static let redirectGate = RedirectGate()
 
@@ -204,6 +218,102 @@ public enum LanTransfer {
         }
     }
 
+    /// POST `file` to `{base}/captures` as a raw Share zip.
+    ///
+    /// The file is the same archive the Share sheet builds. The request sets
+    /// `Content-Type: application/zip` and a Content-Disposition filename so a
+    /// flat zip keeps that capture name. A wrapper folder inside the zip still
+    /// wins, matching `unpack_capture_zip.py`. This method does not write a
+    /// library folder. A refused upload throws; the Mac removes its temp files.
+    public static func uploadShareZip(
+        base: URL,
+        file: URL,
+        timeout: TimeInterval = defaultUploadTimeout
+    ) async throws -> LanUploadReceipt {
+        let url = try endpoint(base: base, path: "/captures")
+        guard itemExists(at: file) else {
+            throw LanTransferError.incomplete("找不到要上传的 Share.zip。")
+        }
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = timeout
+        config.timeoutIntervalForResource = timeout
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: config, delegate: redirectGate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/zip", forHTTPHeaderField: "Content-Type")
+        request.setValue(contentDisposition(filename: file.lastPathComponent), forHTTPHeaderField: "Content-Disposition")
+        request.setValue("close", forHTTPHeaderField: "Connection")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.upload(for: request, fromFile: file)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let error as URLError {
+            throw map(error)
+        } catch {
+            throw LanTransferError.network("网络错误：\(error.localizedDescription)")
+        }
+        guard let http = response as? HTTPURLResponse else {
+            throw LanTransferError.network("服务器没有返回 HTTP 响应。")
+        }
+        if http.statusCode != 200 && http.statusCode != 201 {
+            throw LanTransferError.http(
+                status: http.statusCode,
+                message: readableUploadMessage(data: data, status: http.statusCode)
+            )
+        }
+        return try decodeUpload(data)
+    }
+
+    /// `Content-Disposition` for a Share zip. ASCII names are quoted. Anything
+    /// else is sent as `filename*` so a slash or a quote is not smuggled into the header.
+    public static func contentDisposition(filename: String) -> String {
+        let base = URL(fileURLWithPath: filename).lastPathComponent
+        let quotedOK = !base.isEmpty && base.unicodeScalars.allSatisfy { scalar in
+            let value = scalar.value
+            return value >= 0x20 && value < 0x7F && scalar != "\"" && scalar != "\\" && scalar != ";"
+        }
+        if quotedOK {
+            return "attachment; filename=\"\(base)\""
+        }
+        var allowed = CharacterSet()
+        allowed.insert(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let encoded = base.addingPercentEncoding(withAllowedCharacters: allowed) ?? "share.zip"
+        return "attachment; filename=\"share.zip\"; filename*=UTF-8''\(encoded)"
+    }
+
+    /// Decode the Mac's `{"name","path"}` body. Does not look at zip bytes.
+    public static func decodeUpload(_ data: Data) throws -> LanUploadReceipt {
+        if data.count > 64_000 {
+            throw LanTransferError.badJSON("Mac 的响应太大。请到 Mac 上查看 captures 目录。")
+        }
+        let decoded: UploadBody
+        do {
+            decoded = try JSONDecoder().decode(UploadBody.self, from: data)
+        } catch {
+            throw LanTransferError.badJSON("Mac 没有返回捕获路径。")
+        }
+        let path = decoded.path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeCaptureName(decoded.name),
+              path.hasPrefix("/"),
+              !path.contains("\n"),
+              !path.contains("\r"),
+              !path.contains("\0")
+        else {
+            throw LanTransferError.badJSON("Mac 返回的捕获路径不能使用。")
+        }
+        return LanUploadReceipt(name: decoded.name, path: path)
+    }
+
+    private struct UploadBody: Decodable {
+        var name: String
+        var path: String
+    }
+
     private static func endpoint(base: URL, path: String) throws -> URL {
         guard var components = URLComponents(url: base, resolvingAgainstBaseURL: false) else {
             throw LanTransferError.invalidBaseURL("这个地址无法使用。请填写 http://主机:端口。")
@@ -312,6 +422,20 @@ public enum LanTransfer {
         if let number = attrs?[.size] as? Int { return number }
         if let number = attrs?[.size] as? UInt64 { return Int(number) }
         return 0
+    }
+
+    private static func readableUploadMessage(data: Data, status: Int) -> String {
+        let prefix = data.prefix(2048)
+        if prefix.contains(0) || String(data: prefix, encoding: .utf8) == nil {
+            return "服务器返回 HTTP \(status)，内容不是可读文本。没有在 Mac 上留下这次上传。"
+        }
+        let text = String(decoding: prefix, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty {
+            return "服务器返回 HTTP \(status)，没有可读说明。没有在 Mac 上留下这次上传。"
+        }
+        let flat = text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ")
+        let clipped = flat.count > 400 ? String(flat.prefix(400)) + "…" : flat
+        return "服务器拒绝了这次上传（HTTP \(status)）。\(clipped)"
     }
 
     private static func readableMessage(file: URL, status: Int) -> String {

@@ -32,13 +32,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack, finalize, pack, list, and serve captures
+      - name: Unpack, finalize, pack, list, serve, and upload captures
         run: |
           python3 Mac/train/test_unpack_capture_zip.py
           python3 Mac/train/test_finalize_train_output.py
           python3 Mac/train/test_pack_ready_capture_zip.py
           python3 Mac/train/test_list_captures.py
           python3 Mac/train/test_serve_captures_http.py
+          python3 Mac/train/test_upload_capture_http.py
 
   app-icon:
     name: AppIcon asset integrity
