@@ -97,8 +97,12 @@ ARKit's: metres, +Y up (gravity), origin where the session started. Intrinsics c
 }
 ```
 
-`category`: `figure | badge | brick | toy | other`.
+`category`: `figure | badge | brick | toy | cd | other`.
 `status`: `draft` (created, no shots) → `captured` → `processing` → `ready | failed`.
+
+### CD face captures
+
+`captureMode` `cd_faces` (schema 3) does not use this training path. The same folder name holds `faces/front.jpg`, `faces/back.jpg`, `faces/spine.jpg`, optional `faces/disc.jpg`, and `model.glb`. `cd.canExport` is true once the three case faces exist; the disc is optional. No `transforms.json`, no COLMAP, no splat. See `docs/cd-capture.md`. Turntable and orbit captures stay on schema 2.
 
 ## Capture notes (iPhone)
 

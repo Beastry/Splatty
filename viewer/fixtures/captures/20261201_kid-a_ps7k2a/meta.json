@@ -1,0 +1,37 @@
+{
+  "appVersion": "0.1.0 (1)",
+  "captureMode": "cd_faces",
+  "capturedAt": "2026-12-01T20:30:00+08:00",
+  "category": "cd",
+  "cd": {
+    "canExport": true,
+    "depthMM": 10,
+    "files": {
+      "back": "faces/back.jpg",
+      "front": "faces/front.jpg",
+      "spine": "faces/spine.jpg"
+    },
+    "heightMM": 125,
+    "present": {
+      "back": true,
+      "disc": false,
+      "front": true,
+      "spine": true
+    },
+    "template": "jewel_case",
+    "widthMM": 142
+  },
+  "counts": {
+    "depth": 0,
+    "images": 3
+  },
+  "createdAt": "2026-12-01T20:30:00+08:00",
+  "folder": "20261201_kid-a_ps7k2a",
+  "id": "ps7k2a",
+  "name": "Kid A",
+  "notes": "fixture",
+  "posesValid": false,
+  "schemaVersion": 3,
+  "status": "captured",
+  "timeZone": "Asia/Shanghai"
+}

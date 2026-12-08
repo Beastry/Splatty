@@ -31,7 +31,17 @@ On-device **training** is intentionally out of MVP scope (viewing on device is i
 ```text
 Apps/Splatty/     iOS app (capture MVP; XcodeGen project + SplattyCore package)
 Mac/train/        Mac mini training notes & scripts
+viewer/           local Collection（收集） rack + shelf
 docs/             architecture & capture notes
+```
+
+## Collection（收集）
+
+光盘不走 3DGS。在物体页选 **光盘封面**，拍正面、背面、书脊（碟面可选，不拍也能导出），得到 `faces/*.jpg` 和 `model.glb`。本地网页把光盘排成架子，把手办和积木的 splat 放进展示柜。详见 [`docs/cd-capture.md`](docs/cd-capture.md)。
+
+```bash
+python3 viewer/serve.py
+# http://127.0.0.1:8765
 ```
 
 ## Non-goals (for now)

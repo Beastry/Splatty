@@ -81,13 +81,18 @@ final class AssetStore {
     func clearShots(_ meta: AssetMeta) throws -> AssetMeta {
         let layout = layout(for: meta)
         let fm = FileManager.default
-        for url in [layout.raw, layout.depth, layout.arkit, layout.masks, layout.cover, layout.transforms, layout.log] where fm.fileExists(atPath: url.path) {
+        for url in [layout.raw, layout.depth, layout.arkit, layout.masks, layout.faces, layout.cover, layout.transforms, layout.log, layout.model] where fm.fileExists(atPath: url.path) {
             try fm.removeItem(at: url)
         }
         var m = meta
         m.status = .draft
         m.counts = AssetCounts()
         m.capturedAt = nil
+        m.cd = nil
+        m.captureMode = nil
+        m.posesValid = nil
+        m.masks = nil
+        m.schemaVersion = AssetMeta.currentSchemaVersion
         try m.jsonData().write(to: layout.meta, options: .atomic)
         reload()
         return m

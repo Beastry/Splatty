@@ -11,7 +11,10 @@ import Foundation
 ///       transforms.json                Nerfstudio-format poses/intrinsics (msplat reads this)
 ///       arkit/points3D.ply             seed points (orbit mode only)
 ///       masks/frame_00001.jpg.png      foreground mask, COLMAP naming (turntable mode)
-///       splat/v001/                    (later, from the Mac mini)
+///       faces/front.jpg                CD mode only: rectified jewel-case faces
+///       faces/back.jpg                 (spine.jpg required, disc.jpg optional)
+///       model.glb                      CD mode only: textured jewel-case mesh
+///       splat/v001/                    (later, from the Mac mini; not used for CDs)
 ///
 /// All paths inside transforms.json are relative to the asset root and never
 /// start with "./" (msplat resolves leading-"." paths against the CWD).
@@ -27,6 +30,9 @@ public struct AssetLayout: Sendable, Equatable {
     public static let pointsFile = "points3D.ply"
     public static let coverFile = "cover.jpg"
     public static let logFile = "capture_log.json"
+    /// CD face photos (`captureMode` `cd_faces`). Not used for turntable / orbit.
+    public static let facesFolder = "faces"
+    public static let modelFile = "model.glb"
 
     public let root: URL
 
@@ -50,6 +56,18 @@ public struct AssetLayout: Sendable, Equatable {
     public var transforms: URL { root.appendingPathComponent(Self.transformsFile) }
     public var log: URL { root.appendingPathComponent(Self.logFile) }
     public var points: URL { arkit.appendingPathComponent(Self.pointsFile) }
+    public var faces: URL { root.appendingPathComponent(Self.facesFolder, isDirectory: true) }
+    public var model: URL { root.appendingPathComponent(Self.modelFile) }
+
+    public func faceImageURL(_ face: CDFace) -> URL {
+        faces.appendingPathComponent(face.fileName)
+    }
+
+    public static func relativeFacePath(_ face: CDFace) -> String {
+        "\(facesFolder)/\(face.fileName)"
+    }
+
+    public static var relativeModelPath: String { modelFile }
 
     public func imageURL(index: Int, ext: String) -> URL {
         raw.appendingPathComponent("\(AssetNaming.frameStem(index)).\(ext)")
