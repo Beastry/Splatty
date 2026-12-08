@@ -32,7 +32,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack zip and post-train finalize
+      - name: Unpack, finalize, and pack ready zip
         run: |
           python3 Mac/train/test_unpack_capture_zip.py
           python3 Mac/train/test_finalize_train_output.py
+          python3 Mac/train/test_pack_ready_capture_zip.py
