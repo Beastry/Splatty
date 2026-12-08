@@ -12,8 +12,16 @@ options:
 packages:
   # Pure capture logic (pose math, coverage, transforms.json, naming...).
   # Also testable standalone: `cd SplattyCore && swift test`.
+  # Do not add MetalSplatter here. SplattyCore stays Swift tools 6.0 with no
+  # Metal dependency so `swift test` still runs on Linux.
   SplattyCore:
     path: SplattyCore
+  # MIT. Pinned so the license note matches the code the app links.
+  # Package tools version is 6.1; open the app with Xcode 26 (or any Xcode
+  # that can resolve Swift tools 6.1). SplattyCore itself stays tools 6.0.
+  MetalSplatter:
+    url: https://github.com/scier/MetalSplatter.git
+    exactVersion: 1.0.1
 
 settings:
   base:
@@ -45,6 +53,10 @@ targets:
         SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
     dependencies:
       - package: SplattyCore
+      - package: MetalSplatter
+        product: MetalSplatter
+      - package: MetalSplatter
+        product: SplatIO
 
 schemes:
   Splatty:

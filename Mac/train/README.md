@@ -127,7 +127,7 @@ point `splatVersion` at a folder that has no ply.
 
 `captureMode` `cd_faces` is rejected and its `meta.json` is not modified.
 
-iPhone MetalSplatter / RealityKit preview is a later issue. The collection viewer shelf
+The iPhone object page previews `splat/<splatVersion>/splat.ply` when that folder is already on the phone and `status` is `ready` (`docs/architecture.md`). In-app zip import is still a later issue. The collection viewer shelf
 already lists a capture that contains `splat/vNNN/splat.ply` (`viewer/README.md`).
 Pack that folder for AirDrop with `pack_ready_capture_zip.py` (after [List captures](#list-captures)).
 
@@ -177,7 +177,7 @@ python3 Mac/train/test_list_captures.py
 Run `list_captures.py --packable` first, then pack one of those paths.
 `pack_ready_capture_zip.py` is the Mac → phone side of Transfer. It checks a
 finalized capture and zips the preview files so you can AirDrop them to the phone.
-MetalSplatter preview and in-app import are a later issue.
+In-app import of this zip is a later issue. A capture folder already on the phone, with `status=ready` and the canonical ply, can be previewed in the app.
 
 ```bash
 python3 Mac/train/pack_ready_capture_zip.py <capture> [output.zip | output_dir] [--include-raw]

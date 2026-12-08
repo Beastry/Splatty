@@ -24,7 +24,7 @@ iPhone (Splatty App)          Mac mini (Apple Silicon)         iPhone
 | **Train** | Reconstruct splat offline | [msplat](https://github.com/rayanht/msplat) on Mac mini |
 | **Assets** | Naming / versions / meta | see `docs/architecture.md` |
 
-On-device **training** is intentionally out of MVP scope (viewing on device is in).
+On-device **training** is intentionally out of MVP scope. Viewing a ready splat that is already on the phone is in: the object page opens `splat/<splatVersion>/splat.ply` with MetalSplatter (rotate and zoom). It does not train and it does not import a training zip. Resolution, frame rate, and large-ply limits are in [`Apps/Splatty/README.md`](Apps/Splatty/README.md).
 
 ## Repo layout
 

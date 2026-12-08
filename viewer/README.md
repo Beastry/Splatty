@@ -20,6 +20,8 @@ With no `--root`, the server uses `viewer/fixtures/captures/`:
 
 CD folders are `captureMode: cd_faces` (`faces/*.jpg`, `model.glb`). Shelf folders contain `splat/v*/splat.ply`. See `docs/cd-capture.md`.
 
+The iPhone app previews that same `splat/<splatVersion>/splat.ply` with MetalSplatter when `meta.json` says `ready`. This page still loads gaussian-splats-3d in the browser. The two viewers do not share code, and the phone preview does not train or upload.
+
 The rack is HTML. Inspect loads [three.js](https://github.com/mrdoob/three.js) (MIT) and [@mkkellogg/gaussian-splats-3d](https://github.com/mkkellogg/GaussianSplats3D) (MIT) from a CDN, so that view needs a network. Both licenses are compatible with GPL-3.0-only; they are not vendored.
 
 `make_fixtures.py` rebuilds the sample images, glTF, and splats. It needs Pillow. The generated files are already in the repo, so running the viewer does not.

@@ -39,10 +39,24 @@ Anyone who received a copy of this project under that MIT license keeps the righ
 
 ## Outside this grant
 
-This notice does not relicense third-party material, and it does not add a third-party notice that this tree did not already contain.
+This notice does not relicense third-party material. MIT and Apache notices for packages the iPhone preview links are listed below; those packages keep their own terms.
 
 - [msplat](https://github.com/rayanht/msplat) is an external training tool. `Mac/train/README.md` already records it as Apache-2.0. That sentence is unchanged. The tool is not vendored in this repository. Upstream's repository license is Apache-2.0, which matches that note.
-- [MetalSplatter](https://github.com/scier/MetalSplatter) is named in the README and in `docs/architecture.md` as a planned preview renderer. Its source is not in this repository. This tree does not include MetalSplatter's license text, and this change does not add that text. Upstream remains under its own MIT license.
-- The default branch has no package manifest, lockfile, vendored dependency, third-party notice file, or attributed asset.
+- [MetalSplatter](https://github.com/scier/MetalSplatter) is the iPhone gaussian preview renderer. The app links release 1.0.1 through Swift Package Manager (`Apps/Splatty/project.yml`). Its source is not vendored in this repository. It stays under its own MIT license, copied in [`MetalSplatter-MIT.txt`](MetalSplatter-MIT.txt). See [Third-party packages](#third-party-packages-linked-by-the-iphone-preview) below.
+- There is still no vendored third-party source and no third-party asset. The iPhone target's package URL is in `Apps/Splatty/project.yml`. The MIT notice files for that link are in this directory.
 - The [3D Gaussian Splatting](https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/) link in the README is a citation. That project is not in this tree.
 - Files that arrive later with their own license or asset terms stay under those terms.
+
+## Third-party packages linked by the iPhone preview
+
+The iPhone app target links these packages. `SplattyCore` does not. First-party Splatty code stays GPL-3.0-only. Linking MIT code does not relicense that MIT code, and it does not change the GPL-3.0-only grant on first-party files. A binary of the app is a combined work under GPL-3.0-only and must keep the MIT notices below.
+
+| Package | How it is used | Version the app asks for | Terms |
+|---|---|---|---|
+| [MetalSplatter](https://github.com/scier/MetalSplatter) products `MetalSplatter`, `SplatIO`, and `PLYIO` | Load `splat.ply` and draw it with Metal | exact `1.0.1` | MIT. Copyright (c) 2026 Sean Cier. Text: [`MetalSplatter-MIT.txt`](MetalSplatter-MIT.txt) |
+| [spz-swift](https://github.com/scier/spz-swift) | Transitive dependency of `SplatIO` (SPZ bytes). The preview itself opens `.ply` only | MetalSplatter asks for `from: 2.1.0` | MIT. Copyright (c) 2024 Niantic Labs; Swift port by Sean Cier, 2026. Text: [`spz-swift-MIT.txt`](spz-swift-MIT.txt), copied from tag 2.1.0 |
+| [swift-argument-parser](https://github.com/apple/swift-argument-parser) | Declared by MetalSplatter for the `SplatConverter` tool. The Splatty app does not link that tool | MetalSplatter asks for `from: 1.0.0` | Apache-2.0. Not part of the app binary |
+
+MetalSplatter's package manifest uses Swift tools 6.1. The iOS app is opened with an Xcode that can resolve that (the tree was previously built with Xcode 26.2). `SplattyCore` stays Swift tools 6.0 and is still tested with `swift test` on Linux.
+
+No gaussian-splat checkpoint, photo set, or other asset from a third party is added for the preview. The phone reads a `splat.ply` the user already has.
