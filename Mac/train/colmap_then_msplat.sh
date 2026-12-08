@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Splatty: capture folder -> COLMAP poses -> msplat splat.  See colmap_then_msplat.py --help.
+# The Python entry sets meta.json to processing, then ready (splat/vNNN/splat.ply) or failed.
 # One-time setup (no sudo):
 #   uv venv -p 3.12 ~/Developer/splat-env/.venv
 #   uv pip install -p ~/Developer/splat-env/.venv "msplat[cli]" pycolmap numpy pillow

@@ -7,8 +7,11 @@ Input  : <capture>/raw/frame_*.jpg (required); optional <capture>/transforms.jso
          (seeds shared intrinsics only); optional masks (<capture>/masks, --mask DIR,
          or --remask to generate them with rembg/BiRefNet). White = object.
 Output : <capture>/sfm/            COLMAP workspace (raw-space) + sfm/undist (PINHOLE)
-         <capture>/splat/vNNN/     splat.ply (cleaned), splat_raw.ply, splat.splat,
+         <capture>/splat/vNNN/     splat.ply (canonical preview), splat_raw.ply, splat.splat,
                                    model.ckpt, report.json, sparse/0 (cameras for viewers)
+         <capture>/meta.json       status processing, then ready and splatVersion vNNN
+                                   (failed on a non-zero exit or a missing ply; see
+                                   finalize_train_output.py)
 ARKit poses are not used. With masks, SfM uses only object pixels, so the object may be
 rotated by hand / on a turntable, and clutter is never modelled.
 
@@ -20,7 +23,39 @@ largest-cluster filters destroy large surface splats (-4..-10 dB) and are not us
 import argparse, json, os, shutil, struct, sys, time
 from pathlib import Path
 
-import numpy as np
+import finalize_train_output as fin
+
+# Imported by _ensure_numpy(). Early exits (cd_faces, bad meta, no images) and the
+# fixture tests must run without a training environment.
+np = None
+
+# Canonical ply from the current main() call, or None if training stopped first.
+TRAIN_PLY = None
+
+
+def _ensure_numpy():
+    global np
+    if np is not None:
+        return
+    import numpy as numpy_mod
+    np = numpy_mod
+
+
+def _exit_finalize(exc):
+    text = str(exc)
+    if text == fin.CD_FACES_MESSAGE:
+        sys.exit(text)
+    sys.exit(f"error: {text}")
+
+
+def _finish_or_die(cap, code, reason):
+    ply = TRAIN_PLY
+    version = ply.parent.name if ply is not None else None
+    try:
+        return fin.finish_after_train(cap, code, ply=ply, version=version, reason=reason)
+    except fin.FinalizeError as exc:
+        _exit_finalize(exc)
+
 
 T0 = time.time()
 TIMES = {}
@@ -58,7 +93,7 @@ def parse():
     p.add_argument("--clean", choices=["auto", "on", "off"], default="auto",
                    help="prune low-opacity / huge splats and carve with the mask visual hull (auto = on when masked)")
     p.add_argument("--eval", action="store_true", help="hold out every 8th view and report PSNR/SSIM")
-    p.add_argument("--version", default=None, help="output version folder name (default next vNNN)")
+    p.add_argument("--version", default=None, help="vNNN output folder (default: next vNNN; for example v001)")
     p.add_argument("--reuse-sfm", action="store_true", help="skip COLMAP if sfm/sparse/0 exists")
     return p.parse_args()
 
@@ -178,6 +213,8 @@ def clean_mask(ply, cams, K, mask_dir, dil=25, frac=0.7, min_opacity=0.05, max_s
 
 # ---------------------------------------------------------------- main
 def main():
+    global TRAIN_PLY
+    TRAIN_PLY = None
     a = parse()
     cap = a.capture.expanduser().resolve()
     meta_path = cap / "meta.json"
@@ -188,10 +225,12 @@ def main():
             meta = {}
         mode = meta.get("captureMode") or meta.get("capture_mode")
         if mode == "cd_faces":
-            sys.exit(
-                "captureMode cd_faces is a jewel-case photo set (faces/*.jpg + model.glb). "
-                "COLMAP and 3DGS training are not run for CDs. See docs/cd-capture.md."
-            )
+            sys.exit(fin.CD_FACES_MESSAGE)
+    if a.version is not None:
+        try:
+            fin.parse_version(a.version)
+        except fin.FinalizeError as exc:
+            sys.exit(f"error: {exc}")
     raw = cap / "raw"
     if not raw.is_dir():
         sys.exit(f"no images in {raw}")
@@ -200,6 +239,7 @@ def main():
     if not images:
         sys.exit(f"no images in {raw}")
     log(f"{len(images)} images in {raw}" + (f", excluding {sorted(excl)}" if excl else ""))
+    _ensure_numpy()
     import pycolmap
     from PIL import Image
     sfm = cap / "sfm"; sparse = sfm / "sparse"; und = sfm / "undist"
@@ -373,6 +413,7 @@ def main():
                   timings_s=TIMES, total_s=round(time.time() - T0, 1))
     (out / "report.json").write_text(json.dumps(report, indent=2, ensure_ascii=False))
     log(json.dumps({k: v for k, v in report.items() if k != "view_fit_psnr"}, indent=2, ensure_ascii=False))
+    TRAIN_PLY = out / "splat.ply"
 
 
 def view_fit(tr, ds, names, eval_mode, und, masked):
@@ -439,5 +480,54 @@ def remask(images, out_dir, model):
     return out_dir
 
 
+def _entrypoint():
+    args = parse()
+    cap = args.capture.expanduser().resolve()
+    try:
+        fin.require_trainable(cap)
+    except fin.FinalizeError as exc:
+        _exit_finalize(exc)
+    if args.version is not None:
+        try:
+            fin.parse_version(args.version)
+        except fin.FinalizeError as exc:
+            _exit_finalize(exc)
+    try:
+        fin.begin_training(cap)
+    except fin.FinalizeError as exc:
+        _exit_finalize(exc)
+
+    exit_exc = None
+    code = 0
+    try:
+        main()
+    except SystemExit as exc:
+        exit_exc = exc
+        if exc.code in (0, None):
+            code = 0
+        elif isinstance(exc.code, int):
+            code = exc.code
+        else:
+            code = 1
+    except Exception as exc:
+        _finish_or_die(cap, 1, f"{type(exc).__name__}: {exc}")
+        raise
+
+    reason = None
+    if exit_exc is not None and not isinstance(exit_exc.code, int) and exit_exc.code not in (0, None):
+        reason = str(exit_exc.code)
+    result = _finish_or_die(cap, code, reason)
+    if result.status == fin.STATUS_READY:
+        log(f"[finalize] status=ready splatVersion={result.splat_version} ply={result.ply}")
+    if exit_exc is not None and code != 0:
+        if isinstance(exit_exc.code, int) and result.reason:
+            print(f"error: {result.reason}", file=sys.stderr)
+        raise exit_exc
+    if result.status != fin.STATUS_READY:
+        if result.reason:
+            print(f"error: {result.reason}", file=sys.stderr)
+        raise SystemExit(code or 1)
+
+
 if __name__ == "__main__":
-    main()
+    _entrypoint()

@@ -26,3 +26,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Serve fixtures and check rack and shelf
         run: python3 viewer/smoke.py
+
+  mac-train:
+    name: Mac train fixture tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack zip and post-train finalize
+        run: |
+          python3 Mac/train/test_unpack_capture_zip.py
+          python3 Mac/train/test_finalize_train_output.py

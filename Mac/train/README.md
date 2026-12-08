@@ -29,10 +29,11 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    `msplat-train <that-path> -n 7000` reads the same folder.
 
-Check only, without a phone, GPU, or the training env (2 tiny JPEGs plus failure cases):
+Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`):
 
 ```bash
 python3 Mac/train/test_unpack_capture_zip.py
+python3 Mac/train/test_finalize_train_output.py
 ```
 
 ## Setup (once, no sudo)
@@ -76,6 +77,40 @@ Stages:
    opacity < 0.05, splats larger than 8 % of the object. Writes `splat.ply`,
    `splat_raw.ply`, `splat.splat`, pruned `model.ckpt`.
 8. Cameras are copied to `splat/vNNN/sparse/0` so viewers frame the splat in its own coordinates.
+9. Finalize (`finalize_train_output.py`): when `splat/vNNN/splat.ply` is a non-empty file,
+   `meta.json` `status` becomes `ready` and `splatVersion` becomes that `vNNN`.
+   The script sets `status` to `processing` before these stages. A non-zero exit, or a
+   missing or empty ply, sets `status` to `failed` and does not claim `ready`.
+
+## Finalize
+
+`vNNN` increments. The first train is `v001`. The next is `v002`, then `v003`, and so on:
+one past the highest `splat/vNNN` name already in `splat/` (file or directory), through
+`v999`. This is the same rule `colmap_then_msplat.py` uses. It is not a fixed overwrite of
+`v001`. `--version v003` pins that folder. The name must be `v` plus three digits.
+
+The train script already writes the canonical `splat/vNNN/splat.ply`. Finalize leaves that
+file in place. If the only ply is somewhere else, copy it in (or move it):
+
+```bash
+python3 Mac/train/finalize_train_output.py begin <capture>
+python3 Mac/train/finalize_train_output.py success <capture> [--ply PATH] [--version v001] [--move]
+python3 Mac/train/finalize_train_output.py fail <capture> [--reason TEXT]
+```
+
+`begin` prints `processing`. `success` prints the absolute `splat.ply` path. `fail` prints
+`failed`. `success` with no ply file sets `status` to `failed` and exits non-zero. Bytes are
+copied as-is; they are not parsed as a Gaussian splat. A failure reason is printed, not stored,
+so `notes` is left alone.
+
+`splatVersion` is the folder name (`"v001"`), the same field as `docs/architecture.md` and the
+viewer fixtures. A failed retrain does not delete older `splat/vNNN/` folders and does not
+point `splatVersion` at a folder that has no ply.
+
+`captureMode` `cd_faces` is rejected and its `meta.json` is not modified.
+
+iPhone MetalSplatter / RealityKit preview is a later issue. The collection viewer shelf
+already lists a capture that contains `splat/vNNN/splat.ply` (`viewer/README.md`).
 
 ## First pilot (2026-10-17, M4 Pro, 47 × 4032×3024, orbit, no masks)
 
