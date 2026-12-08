@@ -3,7 +3,7 @@
 ## Data flow
 
 1. **Capture (iPhone)** — guided orbit + elevation; lock AE/AF; store images + ARKit poses/intrinsics.
-2. **Transfer** — AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py` (see [Transfer](#transfer)). Local HTTP sync is later.
+2. **Transfer** — phone → Mac: AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py`. Mac → phone: `Mac/train/pack_ready_capture_zip.py` zips a ready capture to AirDrop back (see [Transfer](#transfer)). iPhone import is later. Local HTTP sync is later.
 3. **Train (Mac mini)** — [msplat](https://github.com/rayanht/msplat) (Metal, Apple Silicon); export `.ply` / `.spz` to `splat/vNNN/splat.ply`. `Mac/train/colmap_then_msplat.py` calls `Mac/train/finalize_train_output.py`, which sets `meta.status` to `processing`, then `ready` or `failed`.
 4. **Preview (iPhone)** — MetalSplatter import is a later issue. `status` `ready` is written on the Mac when the canonical ply is in place; the phone preview is not the component that sets it.
 
@@ -13,7 +13,9 @@
 
 The same folder is already on the phone under `Documents/Splatty/...` (Files app, and Finder over a cable). Copying that directory by hand is a manual fallback; it is already unpacked, so it does not go through the zip script.
 
-**Later.** A local HTTP (or other) sync from the phone to the Mac. Until that exists, use the AirDrop zip and `Mac/train/unpack_capture_zip.py`.
+**Mac → phone.** After finalize, `meta.status` is `ready` and `splat/<splatVersion>/splat.ply` is a non-empty file. `Mac/train/pack_ready_capture_zip.py` checks that contract, rejects `captureMode` `cd_faces`, and writes `~/Splatty/exports/<capture>.zip`. Pass a `.zip` path to choose the file, or a directory (the capture's parent puts `<capture>.zip` next to the folder). The zip's top folder is the capture name and holds `meta.json`, `cover.jpg` when present, and the whole `splat/` tree. `raw/` is left out unless `--include-raw`, so the stills are not AirDropped by mistake. `depth/`, `sfm/`, masks, and `arkit/` stay on the Mac. Success prints the absolute zip path. AirDrop that zip to the phone's Files app. Importing it in the iPhone app is a later issue.
+
+**Later.** A local HTTP (or other) sync between the phone and the Mac. Importing the ready zip in the iPhone app and rendering it with MetalSplatter are a later issue. Until a sync exists, AirDrop a Share .zip to the Mac (`unpack_capture_zip.py`) and AirDrop a ready zip back (`pack_ready_capture_zip.py`).
 
 ## Asset folder layout
 

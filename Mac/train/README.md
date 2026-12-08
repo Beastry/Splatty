@@ -29,11 +29,20 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    `msplat-train <that-path> -n 7000` reads the same folder.
 
-Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`):
+5. Pack the ready capture and AirDrop the zip back to the phone (no GPU). iPhone import is a later issue:
+
+   ```bash
+   python3 Mac/train/pack_ready_capture_zip.py /absolute/path/printed/above
+   ```
+
+   The default zip is `~/Splatty/exports/<capture>.zip`. Details are under [Pack a ready capture](#pack-a-ready-capture).
+
+Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory):
 
 ```bash
 python3 Mac/train/test_unpack_capture_zip.py
 python3 Mac/train/test_finalize_train_output.py
+python3 Mac/train/test_pack_ready_capture_zip.py
 ```
 
 ## Setup (once, no sudo)
@@ -111,6 +120,52 @@ point `splatVersion` at a folder that has no ply.
 
 iPhone MetalSplatter / RealityKit preview is a later issue. The collection viewer shelf
 already lists a capture that contains `splat/vNNN/splat.ply` (`viewer/README.md`).
+Pack that folder for AirDrop with `pack_ready_capture_zip.py` (next section).
+
+## Pack a ready capture
+
+`pack_ready_capture_zip.py` is the Mac → phone side of Transfer. It checks a
+finalized capture and zips the preview files so you can AirDrop them to the phone.
+MetalSplatter preview and in-app import are a later issue.
+
+```bash
+python3 Mac/train/pack_ready_capture_zip.py <capture> [output.zip | output_dir] [--include-raw]
+```
+
+`<capture>` is the directory finalize marked ready: `meta.json` parses, `status`
+is `ready`, `splatVersion` is `vNNN`, and `splat/<splatVersion>/splat.ply` is a
+non-empty file. `captureMode` `cd_faces` is rejected, same as training
+(`docs/cd-capture.md`). The script does not modify `meta.json`.
+
+Default output is `~/Splatty/exports/<capture-folder>.zip`. Pass a path ending in
+`.zip` to choose the file. Pass any other path, including the capture's parent,
+and the script writes `<capture-folder>.zip` in that directory. The parent
+directory puts the zip next to the capture folder. An existing zip is left
+untouched (`refusing to overwrite`). Success prints the absolute zip path and
+nothing else. Failure exits non-zero and prints `error:` plus the reason on stderr.
+
+The zip has one top folder, the capture directory's name:
+
+- `meta.json`
+- `cover.jpg`, when that file is present
+- `splat/` in full: every regular file under it (`splat.ply`, `splat_raw.ply`,
+  `splat.splat`, `model.ckpt`, `report.json`, `sparse/`, older `vNNN` folders, …)
+
+Left out, so a multi-GB capture is not AirDropped by mistake:
+
+- `raw/` (the stills), unless you pass `--include-raw`
+- `depth/`, `sfm/`, `masks/`, `masks_rembg/`, `arkit/`, `transforms.json`, `faces/`
+
+Dotfiles and `__MACOSX` are skipped. Symlinks are left out and are not followed.
+Unmasked training can leave `splat/vNNN/train_images` links that point at `sfm/`;
+those images stay on the Mac. The canonical `splat.ply` must be a real non-empty file.
+
+`unpack_capture_zip.py` still expects `transforms.json` and `raw/` from a phone
+Share .zip. Feed it that zip, not this ready zip.
+
+```bash
+python3 Mac/train/test_pack_ready_capture_zip.py
+```
 
 ## First pilot (2026-10-17, M4 Pro, 47 × 4032×3024, orbit, no masks)
 
