@@ -3,9 +3,17 @@
 ## Data flow
 
 1. **Capture (iPhone)** — guided orbit + elevation; lock AE/AF; store images + ARKit poses/intrinsics.
-2. **Transfer** — package asset folder to home Mac mini (AirDrop / SMB / local sync — TBD).
+2. **Transfer** — AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py` (see [Transfer](#transfer)). Local HTTP sync is later.
 3. **Train (Mac mini)** — [msplat](https://github.com/rayanht/msplat) (Metal, Apple Silicon); export `.ply` / `.spz`.
 4. **Preview (iPhone)** — import splat; render with MetalSplatter; update asset status `ready`.
+
+## Transfer
+
+**Current path.** On the object page, **Share .zip** zips the asset folder with the system zipper (`NSFileCoordinator` `.forUploading`) and the share sheet AirDrops it to the Mac. `Mac/train/unpack_capture_zip.py` unpacks that zip into `~/Splatty/captures/<capture>/`: if the zip has a single wrapper folder, that folder is peeled so the capture directory itself holds `meta.json`, `transforms.json`, and `raw/`. The script checks that `transforms.json` loads and that `frames` matches the image count in `raw/` (tolerance 0), then prints the absolute path for `colmap_then_msplat.sh` / `msplat-train`. Steps are in `Mac/train/README.md`.
+
+The same folder is already on the phone under `Documents/Splatty/...` (Files app, and Finder over a cable). Copying that directory by hand is a manual fallback; it is already unpacked, so it does not go through the zip script.
+
+**Later.** A local HTTP (or other) sync from the phone to the Mac. Until that exists, use the AirDrop zip and `Mac/train/unpack_capture_zip.py`.
 
 ## Asset folder layout
 

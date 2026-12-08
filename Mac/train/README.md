@@ -5,6 +5,36 @@ training from [msplat](https://github.com/rayanht/msplat) (Apache-2.0).
 ARKit poses are not used, so the same pipeline works for orbit captures and for
 turntable captures (object rotates, phone still), where ARKit world poses are wrong.
 
+## From an iPhone Share .zip
+
+1. On the iPhone object page, tap **Share .zip** (system share sheet).
+2. AirDrop the `.zip` to this Mac.
+3. Unpack and check it (no msplat, no GPU):
+
+   ```bash
+   python3 Mac/train/unpack_capture_zip.py ~/Downloads/20261017_pikachu_k7m2qx.zip
+   ```
+
+   The capture is written under `~/Splatty/captures/` unless you pass another parent
+   directory. One wrapper folder inside the zip is peeled, so the result is a single
+   capture directory. Success prints that directory's absolute path. The script exits
+   non-zero if `transforms.json` is missing or is not JSON, or if `frames` does not
+   match the images sitting directly in `raw/` (`.jpg` / `.jpeg` / `.png` / `.heic` /
+   `.heif`). Tolerance is **0** (exact). Dotfiles and `__MACOSX` are ignored.
+4. Train with the printed path (setup below, once):
+
+   ```bash
+   Mac/train/colmap_then_msplat.sh /absolute/path/printed/above --remask --drop-inconsistent --eval
+   ```
+
+   `msplat-train <that-path> -n 7000` reads the same folder.
+
+Check only, without a phone, GPU, or the training env (2 tiny JPEGs plus failure cases):
+
+```bash
+python3 Mac/train/test_unpack_capture_zip.py
+```
+
 ## Setup (once, no sudo)
 
 ```bash
@@ -19,7 +49,8 @@ uv pip install -p ~/Developer/splat-env/.venv "rembg[cpu]"
 ## Run
 
 ```bash
-# capture with masks/ (turntable build) or generate them:
+# <capture> is the absolute path printed by unpack_capture_zip.py.
+# Use masks/ from a turntable build, or generate them:
 Mac/train/colmap_then_msplat.sh <capture> --remask --drop-inconsistent --eval
 ```
 
