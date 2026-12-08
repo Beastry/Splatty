@@ -237,6 +237,47 @@ class UnpackCaptureZipTest(unittest.TestCase):
             self.assertIn("refusing to overwrite", second.stderr)
             self.assertEqual(marker.read_bytes(), b"keep-me")
 
+    def test_cd_faces_is_rejected_and_not_written(self) -> None:
+        for key in ("captureMode", "capture_mode"):
+            with self.subTest(key=key):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    meta = json.loads(_meta())
+                    meta[key] = "cd_faces"
+                    if key != "captureMode":
+                        meta.pop("captureMode", None)
+                    bare = root / "faces-only.zip"
+                    write_zip(
+                        bare,
+                        {
+                            "meta.json": json.dumps(meta).encode(),
+                            "faces/front.jpg": TINY_JPEG,
+                        },
+                    )
+                    parent = root / "out"
+                    result = _run([str(bare), str(parent)])
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("cd_faces", result.stderr)
+                    self.assertIn("docs/cd-capture.md", result.stderr)
+                    self.assertEqual(list(parent.iterdir()) if parent.exists() else [], [])
+
+                    members = _minimal_members()
+                    members["meta.json"] = json.dumps(meta).encode()
+                    members["faces/front.jpg"] = TINY_JPEG
+                    wrapped = {
+                        f"cd_album/{name}": data for name, data in members.items()
+                    }
+                    zip_path = root / "with-transforms.zip"
+                    write_zip(zip_path, wrapped)
+                    again = _run([str(zip_path), str(parent)])
+                    self.assertNotEqual(again.returncode, 0)
+                    self.assertIn("cd_faces", again.stderr)
+                    self.assertFalse((parent / "cd_album").exists())
+                    self.assertFalse(
+                        any(path.name.startswith(".unpack-") for path in parent.iterdir())
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()

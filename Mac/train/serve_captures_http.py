@@ -21,6 +21,38 @@ internet. There is no Bonjour advertisement.
       when present, splat/). raw/ is not packed. There is no flag to add it.
       A missing name is 404. A name that is not packable, including
       captureMode cd_faces, is 422 with a short text reason.
+  POST /captures
+      A Share .zip, the same archive unpack_capture_zip.py accepts. The body
+      is either raw bytes or one multipart file part. Content-Length is
+      required (no chunked bodies). See the upload section below.
+
+Raw body: Content-Type application/zip, application/octet-stream, or
+application/x-zip-compressed. Send Content-Length, or Transfer-Encoding:
+chunked with no Content-Length. Optional request header
+Content-Disposition: attachment; filename="<capture>.zip"
+The filename's stem is the name used when the zip has no wrapper folder.
+A wrapper folder is still peeled, and that folder's name wins.
+
+Multipart: Content-Type multipart/form-data with a boundary. The file part
+is the first part named file, zip, capture, or share, or the first part
+that has a filename. The part is written to a temp file under that filename
+when the name is one safe path component. Other parts are ignored.
+
+On success the response is 201 application/json:
+{"name": "<capture>", "path": "/absolute/capture"}
+The capture is unpacked with unpack_capture_zip.unpack at tolerance 0 into
+the captures parent. Failure is 4xx, a text/plain body starting with
+"error:", and no capture directory is published. A non-zip, a missing
+transforms.json, a frame-count mismatch, a path that escapes the capture,
+a dangerous capture name, and captureMode cd_faces (when meta.json at the
+zip root or the single wrapper says so) all fail the same way the unpacker
+fails. An existing capture is not overwritten. The received zip and the
+unpack temp directory are removed on failure.
+
+The body must be at most 8 GiB. A larger Content-Length is 413 and is not
+read. A chunked body that passes 8 GiB is 413 and the temp file is removed.
+There is no authentication and no TLS. Anyone who can reach a LAN
+bind can upload a Share zip into the captures folder.
 
 Success prints one line, "listening on http://<host>:<port>/captures", and
 serves until SIGINT or SIGTERM, then exits 0. Failure before serving exits 1
@@ -41,11 +73,12 @@ import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TextIO
+from typing import BinaryIO, TextIO
 from urllib.parse import quote, unquote, urlsplit
 
 import list_captures as listing
 import pack_ready_capture_zip as pack
+import unpack_capture_zip as unpack
 
 DEFAULT_CAPTURES_PARENT = listing.DEFAULT_CAPTURES_PARENT
 DEFAULT_HOST = "127.0.0.1"
@@ -55,9 +88,20 @@ HELP_BODY = (
     "Splatty capture HTTP\n"
     "GET /captures\n"
     "GET /captures/<name>.zip\n"
+    "POST /captures\n"
     "No authentication and no TLS. Trusted LAN only. No Bonjour.\n"
 )
 READ_CHUNK = 64 * 1024
+# A phone Share zip is tens or hundreds of megabytes. Stop well above that.
+MAX_UPLOAD_BYTES = 8 * 1024**3
+RAW_UPLOAD_TYPES = frozenset(
+    {
+        "application/zip",
+        "application/octet-stream",
+        "application/x-zip-compressed",
+    }
+)
+UPLOAD_PART_NAMES = frozenset({"file", "zip", "capture", "share"})
 
 
 class ConfigError(Exception):
@@ -207,6 +251,262 @@ def child_capture(parent: Path, name: str) -> Path:
     return resolved
 
 
+def parse_media_type(value: str | None) -> tuple[str, dict[str, str]]:
+    """Return (type/subtype, parameters). The type is lowercase. Missing is empty."""
+    if not value:
+        return "", {}
+    parts = _split_header_list(value)
+    if not parts:
+        return "", {}
+    media = parts[0].strip().lower()
+    return media, _header_params(parts[1:])
+
+
+def share_zip_filename(original: str | None) -> str:
+    """Temp zip basename. None means the body had no filename (flat name: share).
+
+    A slash, backslash, null, or '..' is refused. The result is one path
+    component ending in .zip, used only inside the request temp directory.
+    """
+    if original is None or not original.strip():
+        return "share.zip"
+    raw = original.strip()
+    if "/" in raw or "\\" in raw or ".." in raw or "\x00" in raw:
+        raise HTTPError(400, "refusing capture name")
+    base = raw
+    if base.lower().endswith(".zip"):
+        stem = base[: -len(".zip")]
+    else:
+        stem = base
+    if not is_safe_capture_name(stem):
+        raise HTTPError(400, "refusing capture name")
+    return stem + ".zip"
+
+
+def filename_from_disposition(value: str | None) -> str | None:
+    """Content-Disposition filename, or None when the header has none.
+
+    filename* (RFC 5987) wins over filename. The value is not a filesystem path.
+    """
+    if not value:
+        return None
+    parts = _split_header_list(value)
+    params = _header_params(parts[1:] if parts else [])
+    starred = params.get("filename*")
+    if starred is not None:
+        encoded = starred.split("''", 1)[1] if "''" in starred else starred
+        name = unquote(encoded, errors="replace").replace("\x00", "")
+        return name or None
+    name = params.get("filename")
+    return name or None
+
+
+def _split_header_list(value: str) -> list[str]:
+    parts: list[str] = []
+    buf: list[str] = []
+    quoted = False
+    escape = False
+    for char in value:
+        if escape:
+            buf.append(char)
+            escape = False
+            continue
+        if char == "\\" and quoted:
+            escape = True
+            buf.append(char)
+            continue
+        if char == '"':
+            quoted = not quoted
+            buf.append(char)
+            continue
+        if char == ";" and not quoted:
+            parts.append("".join(buf))
+            buf = []
+            continue
+        buf.append(char)
+    if buf:
+        parts.append("".join(buf))
+    return parts
+
+
+def _header_params(parts: list[str]) -> dict[str, str]:
+    params: dict[str, str] = {}
+    for part in parts:
+        if "=" not in part:
+            continue
+        key, raw = part.split("=", 1)
+        key = key.strip().lower()
+        raw = raw.strip()
+        if key.endswith("*"):
+            params[key] = raw
+            continue
+        if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
+            raw = raw[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+        params[key] = raw
+    return params
+
+
+def _unquote_token(value: str) -> str:
+    text = value.strip()
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        return text[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+    return text
+
+
+class _BodyReader:
+    """Byte reader with a one-shot pushback buffer. Does not log what it reads."""
+
+    def __init__(self, path: Path) -> None:
+        self._fh = path.open("rb")
+        self._buf = b""
+
+    def close(self) -> None:
+        self._fh.close()
+
+    def read(self, size: int) -> bytes:
+        if size <= 0:
+            return b""
+        if self._buf:
+            take, self._buf = self._buf[:size], self._buf[size:]
+            if len(take) < size:
+                take += self._fh.read(size - len(take))
+            return take
+        return self._fh.read(size)
+
+    def peek(self, size: int) -> bytes:
+        have = len(self._buf)
+        if have < size:
+            self._buf += self._fh.read(size - have)
+        return self._buf[:size]
+
+    def push(self, data: bytes) -> None:
+        if data:
+            self._buf = data + self._buf
+
+
+def extract_multipart_file(src: Path, boundary: str, dest_dir: Path) -> Path:
+    """Copy the first zip part to dest_dir/<safe name>. Raise HTTPError otherwise."""
+    if not boundary or len(boundary) > 200 or any(ord(char) < 32 or ord(char) > 126 for char in boundary):
+        raise HTTPError(400, "multipart boundary is missing or not usable")
+    marker = b"--" + boundary.encode("ascii")
+    reader = _BodyReader(src)
+    try:
+        if not _seek_first_boundary(reader, marker):
+            raise HTTPError(400, "multipart body has no boundary")
+        found: Path | None = None
+        while True:
+            headers = _read_part_headers(reader)
+            filename, field = _part_file_info(headers)
+            is_file = filename is not None or field in UPLOAD_PART_NAMES
+            if is_file and found is None:
+                dest = dest_dir / share_zip_filename(filename)
+                with dest.open("wb") as out:
+                    ended = _copy_part_body(reader, marker, out)
+                if not ended:
+                    raise HTTPError(400, "multipart body ended before the boundary")
+                if dest.stat().st_size == 0:
+                    raise HTTPError(400, "multipart zip part is empty")
+                found = dest
+            else:
+                if not _copy_part_body(reader, marker, None):
+                    raise HTTPError(400, "multipart body ended before the boundary")
+            nxt = reader.peek(2)
+            if nxt.startswith(b"--"):
+                break
+            if nxt.startswith(b"\r\n"):
+                reader.read(2)
+                continue
+            raise HTTPError(400, "multipart boundary is malformed")
+        if found is None:
+            raise HTTPError(400, "multipart body has no zip file")
+        return found
+    finally:
+        reader.close()
+
+
+def _seek_first_boundary(reader: _BodyReader, marker: bytes) -> bool:
+    """Leave the reader just after the first boundary line's CRLF."""
+    if reader.peek(len(marker)) == marker:
+        reader.read(len(marker))
+        return _consume_boundary_tail(reader)
+    needle = b"\r\n" + marker
+    overlap = len(needle) - 1
+    window = b""
+    while True:
+        chunk = reader.read(READ_CHUNK)
+        if not chunk:
+            return False
+        window += chunk
+        index = window.find(needle)
+        if index != -1:
+            reader.push(window[index + len(needle) :])
+            return _consume_boundary_tail(reader)
+        if len(window) > overlap:
+            window = window[-overlap:]
+
+
+def _consume_boundary_tail(reader: _BodyReader) -> bool:
+    tail = reader.peek(2)
+    if tail.startswith(b"--"):
+        return False
+    if tail.startswith(b"\r\n"):
+        reader.read(2)
+        return True
+    return False
+
+
+def _read_part_headers(reader: _BodyReader) -> dict[str, str]:
+    blob = b""
+    while b"\r\n\r\n" not in blob:
+        chunk = reader.read(1)
+        if not chunk:
+            raise HTTPError(400, "multipart body ended during part headers")
+        blob += chunk
+        if len(blob) > 64 * 1024:
+            raise HTTPError(400, "multipart part headers are too large")
+    text = blob[: -4].decode("utf-8", errors="replace")
+    headers: dict[str, str] = {}
+    for line in text.split("\r\n"):
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        headers[key.strip().lower()] = value.strip()
+    return headers
+
+
+def _part_file_info(headers: dict[str, str]) -> tuple[str | None, str | None]:
+    disposition = headers.get("content-disposition", "")
+    params = _header_params(_split_header_list(disposition)[1:])
+    filename = filename_from_disposition(disposition)
+    field = params.get("name")
+    if field is not None:
+        field = _unquote_token(field)
+    return filename, field
+
+
+def _copy_part_body(reader: _BodyReader, marker: bytes, out: BinaryIO | None) -> bool:
+    """Copy until CRLF + boundary. Do not write that CRLF. Return False at EOF."""
+    needle = b"\r\n" + marker
+    overlap = len(needle) - 1
+    window = b""
+    while True:
+        chunk = reader.read(READ_CHUNK)
+        if not chunk:
+            return False
+        window += chunk
+        index = window.find(needle)
+        if index != -1:
+            if out is not None:
+                out.write(window[:index])
+            reader.push(window[index + len(needle) :])
+            return True
+        if len(window) > overlap:
+            safe = len(window) - overlap
+            if out is not None:
+                out.write(window[:safe])
+            window = window[safe:]
+
+
 def listening_url(host: str, port: int) -> str:
     shown = f"[{host}]" if ":" in host and not host.startswith("[") else host
     return f"http://{shown}:{port}/captures"
@@ -271,13 +571,147 @@ class CaptureHandler(BaseHTTPRequestHandler):
                 return
 
     def do_POST(self) -> None:
-        self._send_text(405, "method not allowed")
+        try:
+            self._handle_post()
+        except HTTPError as exc:
+            self._send_text(exc.status, exc.message)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except Exception as exc:
+            self.log_message("internal %s", exc.__class__.__name__)
+            try:
+                self._send_text(500, "internal error")
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
 
     def do_PUT(self) -> None:
         self._send_text(405, "method not allowed")
 
     def do_DELETE(self) -> None:
         self._send_text(405, "method not allowed")
+
+    def _handle_post(self) -> None:
+        kind, _name = classify_path(self.path)
+        if kind != "list":
+            raise HTTPError(405, "method not allowed")
+        self._accept_share_zip()
+
+    def _accept_share_zip(self) -> None:
+        """Write one Share zip, unpack it, and remove the temp files either way."""
+        media, params = parse_media_type(self.headers.get("Content-Type"))
+        if media == "multipart/form-data":
+            if "boundary" not in params:
+                raise HTTPError(400, "multipart boundary is missing or not usable")
+        elif media not in RAW_UPLOAD_TYPES:
+            raise HTTPError(
+                415,
+                "Content-Type must be application/zip, application/octet-stream, "
+                "or multipart/form-data",
+            )
+        tmp = tempfile.TemporaryDirectory(prefix="splatty-upload-")
+        try:
+            body_path = Path(tmp.name) / "body.bin"
+            self._read_body_to(body_path)
+            if media == "multipart/form-data":
+                archive = extract_multipart_file(body_path, params["boundary"], Path(tmp.name))
+            else:
+                filename = filename_from_disposition(self.headers.get("Content-Disposition"))
+                archive = Path(tmp.name) / share_zip_filename(filename)
+                body_path.replace(archive)
+            try:
+                # tolerance stays 0. The query string cannot change the unpack contract.
+                dest = unpack.unpack(
+                    archive,
+                    self.server.captures_parent,
+                    tolerance=unpack.DEFAULT_TOLERANCE,
+                )
+            except unpack.UnpackError as exc:
+                self._send_text(_unpack_status(exc), str(exc))
+                return
+            payload = {"name": dest.name, "path": str(dest)}
+            body = (json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8")
+            self._send_bytes(201, "application/json; charset=utf-8", body)
+        finally:
+            tmp.cleanup()
+
+    def _read_body_to(self, dest: Path) -> None:
+        """Stream the request body to dest. Do not log it."""
+        encoding = (self.headers.get("Transfer-Encoding") or "").strip().lower()
+        if encoding == "chunked" and not (self.headers.get("Content-Length") or "").strip():
+            self._read_chunked_to(dest)
+            return
+        if encoding:
+            raise HTTPError(411, "Content-Length is required")
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None or not raw_length.strip():
+            raise HTTPError(411, "Content-Length is required")
+        try:
+            length = int(raw_length.strip())
+        except ValueError as exc:
+            raise HTTPError(400, "Content-Length is not an integer") from exc
+        if length < 0:
+            raise HTTPError(400, "Content-Length is not an integer")
+        if length == 0:
+            raise HTTPError(400, "empty body")
+        if length > MAX_UPLOAD_BYTES:
+            raise HTTPError(413, f"upload exceeds {MAX_UPLOAD_BYTES} bytes")
+        remaining = length
+        try:
+            with dest.open("wb") as out:
+                while remaining:
+                    chunk = self.rfile.read(min(READ_CHUNK, remaining))
+                    if not chunk:
+                        raise HTTPError(400, "upload ended before Content-Length bytes")
+                    out.write(chunk)
+                    remaining -= len(chunk)
+        except HTTPError:
+            raise
+        except OSError as exc:
+            raise HTTPError(500, f"cannot store upload: {exc.__class__.__name__}") from exc
+
+    def _read_chunked_to(self, dest: Path) -> None:
+        """Decode one chunked body. The running total stops at MAX_UPLOAD_BYTES."""
+        total = 0
+        try:
+            with dest.open("wb") as out:
+                while True:
+                    line = self.rfile.readline(8192)
+                    if not line:
+                        raise HTTPError(400, "upload ended before Content-Length bytes")
+                    token = line.strip().split(b";", 1)[0]
+                    if not token or len(line) >= 8192 and not line.endswith(b"\n"):
+                        raise HTTPError(400, "chunk size is not hexadecimal")
+                    try:
+                        size = int(token, 16)
+                    except ValueError as exc:
+                        raise HTTPError(400, "chunk size is not hexadecimal") from exc
+                    if size < 0:
+                        raise HTTPError(400, "chunk size is not hexadecimal")
+                    if size == 0:
+                        while True:
+                            trailer = self.rfile.readline(8192)
+                            if trailer in (b"\r\n", b"\n", b""):
+                                break
+                        break
+                    if size > MAX_UPLOAD_BYTES or total > MAX_UPLOAD_BYTES - size:
+                        raise HTTPError(413, f"upload exceeds {MAX_UPLOAD_BYTES} bytes")
+                    remaining = size
+                    while remaining:
+                        chunk = self.rfile.read(min(READ_CHUNK, remaining))
+                        if not chunk:
+                            raise HTTPError(400, "upload ended before Content-Length bytes")
+                        out.write(chunk)
+                        remaining -= len(chunk)
+                    total += size
+                    delim = self.rfile.read(2)
+                    if delim not in (b"\r\n", b"\n"):
+                        raise HTTPError(400, "chunk is missing its trailing CRLF")
+            if total == 0:
+                raise HTTPError(400, "empty body")
+        except HTTPError:
+            raise
+        except OSError as exc:
+            raise HTTPError(500, f"cannot store upload: {exc.__class__.__name__}") from exc
 
     def _handle_get(self) -> None:
         kind, name = classify_path(self.path)
@@ -352,6 +786,13 @@ class CaptureHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
 
+def _unpack_status(exc: unpack.UnpackError) -> int:
+    """cd_faces is unprocessable. Every other unpack refusal is a bad request."""
+    if "cd_faces" in str(exc):
+        return 422
+    return 400
+
+
 def _content_disposition(name: str) -> str:
     filename = f"{name}.zip"
     ascii_name = "".join(ch if 32 <= ord(ch) < 127 and ch not in {'"', "\\"} else "_" for ch in filename)
@@ -372,7 +813,8 @@ def _port(text: str) -> int:
 def _warn_bind_all() -> None:
     print(
         "warning: bound to 0.0.0.0. This HTTP server has no authentication and no TLS. "
-        "Anyone who can reach this port can list and download ready captures. "
+        "Anyone who can reach this port can list and download ready captures, and can "
+        "upload a Share zip into the captures folder. "
         "Use it only on a trusted LAN. The phone must use this Mac's LAN IP, not 0.0.0.0. "
         "See Mac/train/README.md.",
         file=sys.stderr,

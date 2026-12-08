@@ -14,6 +14,8 @@ Checks (failure → non-zero exit, reason on stderr):
   - raw/ contains at least one image directly inside it
   - abs(len(frames) - raw image count) <= tolerance (default 0, exact)
   - every frames[].file_path exists inside the capture directory
+  - captureMode or capture_mode cd_faces in meta.json at the zip root, or in
+    the single wrapper folder, is refused (jewel-case photos are not trained)
 
 Images counted in raw/: .jpg .jpeg .png .heic .heif (case-insensitive).
 Names starting with "." (including .DS_Store and AppleDouble ._* ) and
@@ -40,6 +42,10 @@ MAX_UNCOMPRESSED_BYTES = 64 * 1024**3
 MAX_MEMBERS = 100_000
 TRAINING_HINT = (
     "训练环境见 Mac/train/README.md。本脚本只解压并校验 zip，不会下载或安装 msplat/COLMAP。"
+)
+CD_FACES_MESSAGE = (
+    "captureMode cd_faces is a jewel-case photo set (faces/*.jpg + model.glb). "
+    "COLMAP and 3DGS training are not run for CDs. See docs/cd-capture.md."
 )
 
 
@@ -193,6 +199,39 @@ def _frame_file(capture: Path, rel: str) -> Path:
     return candidate
 
 
+def _is_cd_faces(meta: object) -> bool:
+    if not isinstance(meta, dict):
+        return False
+    mode = meta.get("captureMode") or meta.get("capture_mode")
+    return mode == "cd_faces"
+
+
+def _reject_recognizable_cd_faces(extracted: Path) -> None:
+    """Refuse a jewel-case zip before it is published.
+
+    meta.json is read at the zip root, or inside the single wrapper folder
+    unpack would peel. A deeper path is not treated as recognizable; the
+    normal missing-transforms check reports that layout.
+    """
+    candidates = [extracted / "meta.json"]
+    kids = _meaningful(extracted)
+    dirs = [path for path in kids if path.is_dir()]
+    files = [path for path in kids if not path.is_dir()]
+    if len(dirs) == 1 and not files:
+        candidates.append(dirs[0] / "meta.json")
+    for path in candidates:
+        if not path.is_file():
+            continue
+        try:
+            doc = _load_json(path)
+        except UnpackError:
+            # Invalid JSON is reported by validate_capture when this file is
+            # the capture's meta.json. It is not a recognizable cd_faces zip.
+            continue
+        if _is_cd_faces(doc):
+            raise UnpackError(CD_FACES_MESSAGE)
+
+
 def validate_capture(capture: Path, tolerance: int) -> None:
     if tolerance < 0:
         raise UnpackError("tolerance must be >= 0")
@@ -207,7 +246,9 @@ def validate_capture(capture: Path, tolerance: int) -> None:
         raise UnpackError("missing raw/ directory")
 
     doc = _load_json(transforms_path)
-    _load_json(meta_path)
+    meta = _load_json(meta_path)
+    if _is_cd_faces(meta):
+        raise UnpackError(CD_FACES_MESSAGE)
     if not isinstance(doc, dict):
         raise UnpackError("transforms.json must be a JSON object")
     frames = doc.get("frames")
@@ -263,6 +304,7 @@ def unpack(zip_path: Path, output_parent: Path, tolerance: int = DEFAULT_TOLERAN
     published: Path | None = None
     try:
         extract_zip(zip_path, tmp)
+        _reject_recognizable_cd_faces(tmp)
         root, name = locate_capture(tmp, zip_path)
         validate_capture(root, tolerance)
         dest = parent / name

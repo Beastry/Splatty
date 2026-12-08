@@ -21,6 +21,7 @@ struct ObjectDetailView: View {
     @State private var confirmDelete = false
     @State private var exportItem: ExportItem?
     @State private var exporting = false
+    @State private var showLanUpload = false
     @State private var errorMessage: String?
     @State private var previewRequest: SplatPreviewRequest?
 
@@ -119,9 +120,15 @@ struct ObjectDetailView: View {
                     }
                 }
                 .disabled(exporting || meta.counts.images == 0)
+                Button {
+                    showLanUpload = true
+                } label: {
+                    Label("上传到局域网 Mac", systemImage: "arrow.up.circle")
+                }
+                .disabled(exporting || meta.counts.images == 0)
                 Text(meta.captureMode == .cdFaces
-                     ? "光盘的 zip 里是 faces/ 和 model.glb，不会跑 COLMAP。也可以在「文件」App → 我的 iPhone → Splatty 里找到。"
-                     : "也可以在「文件」App → 我的 iPhone → Splatty 里找到。")
+                     ? "光盘的 zip 里是 faces/ 和 model.glb，不会跑 COLMAP。也可以在「文件」App → 我的 iPhone → Splatty 里找到。局域网上传会被 Mac 拒绝，因为光盘不进训练。"
+                     : "也可以在「文件」App → 我的 iPhone → Splatty 里找到。上传到局域网 Mac 用的是同一份 Share .zip，需要你自己填写 http://主机:端口。")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
@@ -156,6 +163,9 @@ struct ObjectDetailView: View {
         }
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])
+        }
+        .sheet(isPresented: $showLanUpload) {
+            LanUploadSheet(folder: store.layout(for: meta).root)
         }
         .fullScreenCover(item: $previewRequest) { request in
             SplatPreviewView(url: request.url, relativePath: request.relativePath)

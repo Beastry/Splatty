@@ -238,6 +238,100 @@ final class LanTransferTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
     }
 
+    func testContentDispositionAndUploadReceipt() throws {
+        XCTAssertEqual(
+            LanTransfer.contentDisposition(filename: "20261017_demo_ab12cd.zip"),
+            "attachment; filename=\"20261017_demo_ab12cd.zip\""
+        )
+        let quoted = LanTransfer.contentDisposition(filename: "a\"b.zip")
+        XCTAssertTrue(quoted.contains("filename*=UTF-8''"))
+        XCTAssertFalse(quoted.contains("a\"b"))
+
+        let receipt = try LanTransfer.decodeUpload(Data(#"{"name":"20261017_demo_ab12cd","path":"/tmp/captures/20261017_demo_ab12cd"}"#.utf8))
+        XCTAssertEqual(receipt.name, "20261017_demo_ab12cd")
+        XCTAssertEqual(receipt.path, "/tmp/captures/20261017_demo_ab12cd")
+        XCTAssertThrowsError(try LanTransfer.decodeUpload(Data(#"{"name":"../x","path":"/tmp/x"}"#.utf8)))
+        XCTAssertThrowsError(try LanTransfer.decodeUpload(Data("not-json".utf8))) { error in
+            guard case LanTransferError.badJSON(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.contains("路径"))
+        }
+    }
+
+    func testUploadShareZipPublishesAndRejectionLeavesTheParentEmpty() async throws {
+        let root = try makeRoot()
+        let captures = root.appendingPathComponent("captures", isDirectory: true)
+        try FileManager.default.createDirectory(at: captures, withIntermediateDirectories: true)
+        let folder = "20261017_demo_ab12cd"
+        let zip = root.appendingPathComponent("\(folder).zip")
+        try writeShareZip(at: zip, folder: folder)
+        let base = try start(
+            script: repoRoot().appendingPathComponent("Mac/train/serve_captures_http.py"),
+            arguments: [captures.path, "--host", "127.0.0.1", "--port", "0"]
+        )
+        let receipt = try await LanTransfer.uploadShareZip(base: base, file: zip, timeout: 20)
+        XCTAssertEqual(receipt.name, folder)
+        XCTAssertTrue(receipt.path.hasSuffix("/" + folder), receipt.path)
+        let capture = URL(fileURLWithPath: receipt.path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: capture.appendingPathComponent("transforms.json").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: capture.appendingPathComponent("raw/frame_00001.jpg").path))
+        XCTAssertEqual(try childNames(captures), [folder])
+
+        let bad = root.appendingPathComponent("not-a-zip.zip")
+        try Data("NOT_A_ZIP_SENTINEL".utf8).write(to: bad)
+        do {
+            _ = try await LanTransfer.uploadShareZip(base: base, file: bad, timeout: 20)
+            XCTFail("a non-zip should be refused")
+        } catch let error as LanTransferError {
+            guard case .http(let status, let message) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(status, 400)
+            XCTAssertTrue(message.contains("error:"), message)
+            XCTAssertFalse(message.contains("NOT_A_ZIP_SENTINEL"), message)
+        }
+        XCTAssertEqual(try childNames(captures), [folder])
+
+        let cd = root.appendingPathComponent("cd_album.zip")
+        try writeShareZip(at: cd, folder: "cd_album", mode: "cd_faces")
+        do {
+            _ = try await LanTransfer.uploadShareZip(base: base, file: cd, timeout: 20)
+            XCTFail("cd_faces should be refused")
+        } catch let error as LanTransferError {
+            guard case .http(let status, let message) = error else { return XCTFail("\(error)") }
+            XCTAssertEqual(status, 422)
+            XCTAssertTrue(message.contains("cd_faces"), message)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: captures.appendingPathComponent("cd_album").path))
+        XCTAssertEqual(try childNames(captures), [folder])
+    }
+
+    private func writeShareZip(at url: URL, folder: String, mode: String = "orbit") throws {
+        let script = """
+        import json, sys, zipfile
+        dest, folder, mode = sys.argv[1:]
+        jpeg = bytes([255, 216, 255, 217])
+        frames = [{"file_path": "raw/frame_00001.jpg", "transform_matrix": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]]}]
+        meta = {"schemaVersion": 1, "id": "ab12cd", "folder": folder, "status": "captured", "captureMode": mode}
+        files = {"meta.json": json.dumps(meta).encode()}
+        if mode == "cd_faces":
+            files["faces/front.jpg"] = jpeg
+        else:
+            files["transforms.json"] = json.dumps({"camera_model": "OPENCV", "frames": frames}).encode()
+            files["raw/frame_00001.jpg"] = jpeg
+        with zipfile.ZipFile(dest, "w") as zf:
+            for name, data in files.items():
+                zf.writestr(folder + "/" + name, data)
+        """
+        let py = url.deletingLastPathComponent().appendingPathComponent("write-share-\(UUID().uuidString).py")
+        try Data(script.utf8).write(to: py)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        process.arguments = [py.path, url.path, folder, mode]
+        try process.run()
+        process.waitUntilExit()
+        if process.terminationStatus != 0 {
+            throw LanTransferError.network("fixture zip failed")
+        }
+    }
+
     private func serverScript(body: String, contentType: String) -> String {
         """
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
