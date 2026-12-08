@@ -29,20 +29,29 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    `msplat-train <that-path> -n 7000` reads the same folder.
 
-5. Pack the ready capture and AirDrop the zip back to the phone (no GPU). iPhone import is a later issue:
+5. List the captures before packing (no GPU). The parent defaults to `~/Splatty/captures`, the same directory unpack uses:
 
    ```bash
-   python3 Mac/train/pack_ready_capture_zip.py /absolute/path/printed/above
+   python3 Mac/train/list_captures.py --packable
+   ```
+
+   Each row includes the absolute path. Pass a packable path to the next step. A missing parent exits non-zero. Zero rows after the filter still exits 0 unless you pass `--require-any`. Details are under [List captures](#list-captures).
+
+6. Pack the ready capture and AirDrop the zip back to the phone (no GPU). iPhone import is a later issue:
+
+   ```bash
+   python3 Mac/train/pack_ready_capture_zip.py /absolute/path/from/list_captures
    ```
 
    The default zip is `~/Splatty/exports/<capture>.zip`. Details are under [Pack a ready capture](#pack-a-ready-capture).
 
-Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory):
+Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory; list: ready, failed, bad meta, and cd_faces folders):
 
 ```bash
 python3 Mac/train/test_unpack_capture_zip.py
 python3 Mac/train/test_finalize_train_output.py
 python3 Mac/train/test_pack_ready_capture_zip.py
+python3 Mac/train/test_list_captures.py
 ```
 
 ## Setup (once, no sudo)
@@ -120,10 +129,52 @@ point `splatVersion` at a folder that has no ply.
 
 iPhone MetalSplatter / RealityKit preview is a later issue. The collection viewer shelf
 already lists a capture that contains `splat/vNNN/splat.ply` (`viewer/README.md`).
-Pack that folder for AirDrop with `pack_ready_capture_zip.py` (next section).
+Pack that folder for AirDrop with `pack_ready_capture_zip.py` (after [List captures](#list-captures)).
+
+## List captures
+
+`list_captures.py` is the inventory in front of pack. It scans one level of child
+directories under the captures parent. The default parent is `~/Splatty/captures`,
+the same path `unpack_capture_zip.py` writes. Pass another directory to scan that
+instead. Zip files under `~/Splatty/exports/` are not listed.
+
+```bash
+python3 Mac/train/list_captures.py [parent] [--status ready] [--packable] [--json] [--require-any]
+```
+
+Default output is a TSV table with this header:
+
+`name`, `status`, `splatVersion`, `captureMode`, `hasCanonicalPly`, `packable`, `path`, `error`
+
+`splatVersion` and `captureMode` are empty when `meta.json` does not have them.
+`hasCanonicalPly` is `yes` when `splat/<splatVersion>/splat.ply` is a non-empty
+regular file: the same path `finalize_train_output.py` writes and
+`pack_ready_capture_zip.py` requires. `path` is absolute. `--json` prints a JSON
+array of objects with those fields (`hasCanonicalPly` and `packable` are booleans;
+missing values are `null`).
+
+A folder whose `meta.json` is missing or is not JSON becomes an error row (`error`
+set, `status` empty). The scan continues. Names starting with `.` are skipped.
+Symlinks are not followed. Files sitting in the parent, including a zip, are not
+rows. A capture nested inside another folder is not listed on its own.
+
+`--status ready` keeps rows whose `status` is `ready`. `--packable` keeps rows that
+meet the pack preconditions: `meta.json` is a JSON object, `status` is `ready`,
+`splatVersion` is `vNNN`, the canonical `splat.ply` is a non-empty file, and
+`captureMode` is not `cd_faces`. The two flags combine. `--packable` does not write
+a zip.
+
+Success exits 0, including when the filter leaves zero rows. `--require-any` exits
+non-zero in that case. If the parent directory does not exist, the command exits
+non-zero and prints `error:` plus the reason on stderr.
+
+```bash
+python3 Mac/train/test_list_captures.py
+```
 
 ## Pack a ready capture
 
+Run `list_captures.py --packable` first, then pack one of those paths.
 `pack_ready_capture_zip.py` is the Mac → phone side of Transfer. It checks a
 finalized capture and zips the preview files so you can AirDrop them to the phone.
 MetalSplatter preview and in-app import are a later issue.
