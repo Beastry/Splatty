@@ -15,7 +15,7 @@ struct LibraryView: View {
                     ContentUnavailableView {
                         Label("还没有物体", systemImage: "cube.transparent")
                     } description: {
-                        Text("新建一个物体，然后跟着提示绕它走一圈，大约 40 多张照片。")
+                        Text("新建一个物体。手办可以转着拍；光盘拍正面、背面和书脊。")
                     } actions: {
                         Button("新建物体") { showingNew = true }.buttonStyle(.borderedProminent)
                     }

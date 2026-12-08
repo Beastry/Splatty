@@ -75,7 +75,21 @@ def remask(images, out_dir):
 def main():
     a = parse()
     cap = a.capture.expanduser().resolve()
+    meta_path = cap / "meta.json"
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            meta = {}
+        mode = meta.get("captureMode") or meta.get("capture_mode")
+        if mode == "cd_faces":
+            sys.exit(
+                "captureMode cd_faces is a jewel-case photo set (faces/*.jpg + model.glb). "
+                "COLMAP and 3DGS training are not run for CDs. See docs/cd-capture.md."
+            )
     raw = cap / "raw"
+    if not raw.is_dir():
+        sys.exit(f"no images in {raw}")
     images = sorted([p for p in raw.iterdir() if p.suffix.lower() in (".jpg", ".jpeg", ".png", ".heic")])
     if not images:
         sys.exit(f"no images in {raw}")

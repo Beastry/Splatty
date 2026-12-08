@@ -1,0 +1,20 @@
+{
+  "appVersion": "0.1.0 (1)",
+  "captureMode": "turntable",
+  "capturedAt": "2026-11-20T11:00:00+08:00",
+  "category": "brick",
+  "counts": {
+    "depth": 0,
+    "images": 18
+  },
+  "createdAt": "2026-11-20T11:00:00+08:00",
+  "folder": "20261120_lego-bike_lg0b1k",
+  "id": "lg0b1k",
+  "name": "乐高自行车",
+  "notes": "fixture splat",
+  "posesValid": false,
+  "schemaVersion": 2,
+  "splatVersion": "v001",
+  "status": "ready",
+  "timeZone": "Asia/Shanghai"
+}

@@ -24,6 +24,9 @@ Mac/train/colmap_then_msplat.sh ~/SplattyCaptures/<...>/20261017_brick_a674er --
 Input: an asset folder from the iOS app (`raw/frame_*.jpg`; `transforms.json` is
 optional and only seeds the shared intrinsics; `masks/` optional).
 
+A `captureMode` of `cd_faces` is refused. Those folders are jewel-case photos
+(`faces/*.jpg` + `model.glb`) and are not trained. See `docs/cd-capture.md`.
+
 Stages:
 
 1. Optional `--remask` (rembg / BiRefNet-lite) into `masks_rembg/`.

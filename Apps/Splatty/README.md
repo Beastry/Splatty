@@ -66,6 +66,8 @@ ARKit capture itself needs a real device (the simulator has no camera / ARKit tr
 object (name + category: figure / badge / brick / toy / other); swipe or the detail page
 deletes it (with confirmation).
 
+**光盘封面** is a third 拍摄方式: front, back, and spine of a jewel case, optional disc. Export is allowed after the three faces; the disc never blocks it. Files are `faces/*.jpg` and `model.glb` (no COLMAP, no 3DGS). See [`docs/cd-capture.md`](../../docs/cd-capture.md).
+
 **Capture** (object page → *开始拍摄*): a guided flow, see [`docs/capture-ux.md`](../../docs/capture-ux.md).
 
 - 3-page Chinese onboarding on first run (**?** to reopen)

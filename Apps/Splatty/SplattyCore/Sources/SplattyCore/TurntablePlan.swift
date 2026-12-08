@@ -9,10 +9,20 @@ import Foundation
 public enum CaptureMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case turntable
     case orbit
+    /// Jewel-case face photos. No COLMAP and no 3DGS.
+    case cdFaces = "cd_faces"
     public var id: String { rawValue }
 
     /// Whether ARKit `camera.transform` can be used as the camera-to-object pose.
     public var arkitPosesAreObjectPoses: Bool { self == .orbit }
+
+    public var label: String {
+        switch self {
+        case .turntable: "转物体"
+        case .orbit: "绕拍"
+        case .cdFaces: "光盘封面"
+        }
+    }
 }
 
 /// Phone heights in turntable mode, measured as the elevation of the phone above the
