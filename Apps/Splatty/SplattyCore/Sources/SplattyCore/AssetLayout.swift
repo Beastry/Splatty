@@ -14,7 +14,7 @@ import Foundation
 ///       faces/front.jpg                CD mode only: rectified jewel-case faces
 ///       faces/back.jpg                 (spine.jpg required, disc.jpg optional)
 ///       model.glb                      CD mode only: textured jewel-case mesh
-///       splat/v001/                    (later, from the Mac mini; not used for CDs)
+///       splat/<splatVersion>/splat.ply trained gaussian (Mac). iPhone preview reads this file only.
 ///
 /// All paths inside transforms.json are relative to the asset root and never
 /// start with "./" (msplat resolves leading-"." paths against the CWD).
@@ -25,6 +25,8 @@ public struct AssetLayout: Sendable, Equatable {
     public static let arkitFolder = "arkit"
     public static let masksFolder = "masks"
     public static let splatFolder = "splat"
+    /// Canonical trained gaussian written by the Mac finalize step.
+    public static let splatFile = "splat.ply"
     public static let metaFile = "meta.json"
     public static let transformsFile = "transforms.json"
     public static let pointsFile = "points3D.ply"
@@ -58,6 +60,21 @@ public struct AssetLayout: Sendable, Equatable {
     public var points: URL { arkit.appendingPathComponent(Self.pointsFile) }
     public var faces: URL { root.appendingPathComponent(Self.facesFolder, isDirectory: true) }
     public var model: URL { root.appendingPathComponent(Self.modelFile) }
+
+    /// `splat/<version>/` under this asset. `version` is one path component (`v001`).
+    public func splatDirectory(version: String) -> URL {
+        root.appendingPathComponent(Self.splatFolder, isDirectory: true)
+            .appendingPathComponent(version, isDirectory: true)
+    }
+
+    /// `splat/<version>/splat.ply`.
+    public func canonicalSplatPLY(version: String) -> URL {
+        splatDirectory(version: version).appendingPathComponent(Self.splatFile)
+    }
+
+    public static func relativeSplatPLY(version: String) -> String {
+        "\(splatFolder)/\(version)/\(splatFile)"
+    }
 
     public func faceImageURL(_ face: CDFace) -> URL {
         faces.appendingPathComponent(face.fileName)

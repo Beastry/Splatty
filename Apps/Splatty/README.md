@@ -2,14 +2,20 @@
 
 SwiftUI + ARKit app that captures a collectible from many viewpoints and writes a
 dataset the home Mac mini can train with [msplat](https://github.com/rayanht/msplat)
-(Nerfstudio `transforms.json` format). Training and the splat viewer are **not** in
-this module yet.
+(Nerfstudio `transforms.json` format). Training stays on the Mac. When a ready capture
+already has `splat/<splatVersion>/splat.ply` on disk, the object page can open a
+MetalSplatter preview (rotate and pinch-zoom). The preview does not train, run COLMAP,
+upload, or import a zip.
 
 - iOS 18+, iPhone only, portrait
-- Swift 6 (strict concurrency), SwiftUI, ARKit + RealityKit `ARView` for the preview
-- No third-party dependencies
+- Swift 6 (strict concurrency), SwiftUI, ARKit + RealityKit `ARView` for capture
+- App target links [MetalSplatter](https://github.com/scier/MetalSplatter) 1.0.1 (MIT),
+  including its SplatIO / PLYIO targets and the spz-swift package those pull in (MIT).
+  Notices are in [`LICENSES/README.md`](../../LICENSES/README.md). `SplattyCore` has no
+  third-party dependencies.
 - Pure logic lives in the local Swift package [`SplattyCore/`](SplattyCore) (pose math,
-  coverage binning, `transforms.json` / `meta.json` writers, naming, depth/PLY encoding)
+  coverage binning, `transforms.json` / `meta.json` writers, naming, depth/PLY encoding,
+  and the preview gate that checks a ply header without Metal)
   and is unit-tested with XCTest
 
 ## Build & run (Mac)
@@ -22,6 +28,8 @@ open Splatty.xcodeproj
 ```
 
 `project.yml` already sets `DEVELOPMENT_TEAM` to `YNQ2233752` (same as MacShot / Octoshot).
+
+The app target also fetches MetalSplatter 1.0.1. That package's manifest is Swift tools 6.1, which Xcode 26.2 can resolve. `SplattyCore` does not depend on it, so `swift test` stays on Swift 6.0.
 
 ### Simulator (verified)
 
@@ -83,6 +91,18 @@ deletes it (with confirmation).
   frame), intrinsics scaled to the saved image, c2w pose, timestamps, exposure/light, tracking.
   LiDAR depth (16-bit mm PNG) + confidence when enabled. Seed points go to `arkit/points3D.ply`
 
+**Preview** — object page, only when `status` is `ready`. The button **预览高斯点**
+opens `splat/<splatVersion>/splat.ply` in MetalSplatter. Drag rotates, pinch zooms,
+double-tap or **复位** resets the orbit. A missing, empty, corrupt, oversized, or
+non-gaussian ply (including the ARKit seed `arkit/points3D.ply`) stays on the detail
+page as a red explanation, or on a **无法预览** screen if it fails while loading.
+Devices without Metal get that same explanation. Nothing in this path starts training,
+COLMAP, or an upload, and `raw/` is not required.
+
+The button is hidden unless `status` is `ready`. `splatVersion` must be a single
+folder name. The Mac finalize step is what writes `ready` and the ply; this screen
+does not change `meta.json`.
+
 **Export** — *Share .zip* zips the object folder with the system zipper
 (`NSFileCoordinator` `.forUploading`) and opens the share sheet → AirDrop to the Mac mini.
 The folder is also visible in **Files → On My iPhone → Splatty → Splatty**
@@ -129,12 +149,32 @@ Use a matte, textured object on a textured surface, soft light. Ideally test on 
 - [ ] Share .zip → AirDrop to the Mac → unzip → `python3 -m json.tool transforms.json` is valid,
       image count = frame count, open `points3D.ply` in MeshLab/Blender: points sit around the object
 - [ ] Mac: `msplat-train <folder> -n 2000` starts and converges to something recognisable
+- [ ] Ready object whose folder contains non-empty `splat/<splatVersion>/splat.ply` → **预览高斯点** shows the splat; drag rotates, pinch zooms, 复位 / double-tap resets. No training, COLMAP, or upload starts
+- [ ] Ready object with a missing, empty, or corrupt ply shows the red reason or **无法预览**, and does not crash. Draft / captured / processing objects have no preview button
 - [ ] Re-shoot an object (clears old views) and delete an object (folder disappears)
 - [ ] Background the app mid-capture and return → session resumes (or shows interrupted), no crash
 
 Please note for the Mac side: the actual saved resolution, whether ARKit attaches
 `sceneDepth` to hi-res frames (`depth_timestamp` ≠ `timestamp` means it didn't), and
 whether msplat's result looks aligned.
+
+## Gaussian preview limits
+
+Numbers live in `SplatPreviewLimits.phone` (`SplattyCore`). The app reads them; it does not downsample.
+
+| Limit | Value |
+|---|---|
+| Vertices | 2,000,000. A larger header is refused before the body is read. |
+| File size | 256 MiB (`256 * 1024 * 1024` bytes). Same refusal. |
+| Resolution | `MTKView` content scale is capped at 2. A 393×852 pt portrait view is at most about 786×1704 pixels. |
+| Frame rate | Capped at 30 fps. A large ply under the cap can still fall below that when the GPU is busy. |
+| Memory | The cap avoids reading the body of a huge file. Under the cap, decode still peaks at several times the file size (the PLY plus MetalSplatter's point array and GPU buffers). A low-memory iPhone can still be killed by the system; the preview cannot show an error after jetsam. Close other apps, or preview that ply on the Mac. |
+| SH | `f_dc_0..2` plus either no `f_rest_*`, or all of `f_rest_0`…`f_rest_44`. A partial `f_rest_` set is refused. `red/green/blue` (float or uchar) is accepted when there is no `f_dc`. |
+| Orientation | The first frame applies MetalSplatter's usual half-turn about Z so common gaussian PLYs are upright, then orbits around the ply bounds. COLMAP / msplat coordinates may still need a drag. |
+| Devices | Needs Metal. `UIRequiredDeviceCapabilities` already requires arm64. MetalSplatter traps on Intel (`x86_64`); this app does not run there. |
+| What you need on the phone | `meta.json` with `status=ready` and `splatVersion`, plus `splat/<splatVersion>/splat.ply`. Not the `raw/` photo set. |
+
+Put a finished capture in place with the Files app or a cable copy of that ply (and `meta.json`). Zip import is a separate change.
 
 ## Known limits / unverified
 

@@ -3,9 +3,9 @@
 ## Data flow
 
 1. **Capture (iPhone)** — guided orbit + elevation; lock AE/AF; store images + ARKit poses/intrinsics.
-2. **Transfer** — phone → Mac: AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py`. Mac → phone: `Mac/train/list_captures.py` lists the captures, then `Mac/train/pack_ready_capture_zip.py` zips a ready one to AirDrop back (see [Transfer](#transfer)). iPhone import is later. Local HTTP sync is later.
+2. **Transfer** — phone → Mac: AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py`. Mac → phone: `Mac/train/list_captures.py` lists the captures, then `Mac/train/pack_ready_capture_zip.py` zips a ready one to AirDrop back (see [Transfer](#transfer)). iPhone zip import is later. Local HTTP sync is later.
 3. **Train (Mac mini)** — [msplat](https://github.com/rayanht/msplat) (Metal, Apple Silicon); export `.ply` / `.spz` to `splat/vNNN/splat.ply`. `Mac/train/colmap_then_msplat.py` calls `Mac/train/finalize_train_output.py`, which sets `meta.status` to `processing`, then `ready` or `failed`.
-4. **Preview (iPhone)** — MetalSplatter import is a later issue. `status` `ready` is written on the Mac when the canonical ply is in place; the phone preview is not the component that sets it.
+4. **Preview (iPhone)** — for a capture that is already `status=ready` and already has a non-empty `splat/<splatVersion>/splat.ply` on disk, the object page opens that file in [MetalSplatter](https://github.com/scier/MetalSplatter) (rotate / pinch-zoom). The preview does not import a zip, does not train, does not run COLMAP, does not upload, and does not change `meta.json`. Finalize on the Mac writes `ready` and `splatVersion`. Zip import is a separate issue. `raw/` does not need to be on the phone.
 
 ## Transfer
 
@@ -13,9 +13,9 @@
 
 The same folder is already on the phone under `Documents/Splatty/...` (Files app, and Finder over a cable). Copying that directory by hand is a manual fallback; it is already unpacked, so it does not go through the zip script.
 
-**Mac → phone.** After finalize, `meta.status` is `ready` and `splat/<splatVersion>/splat.ply` is a non-empty file. `Mac/train/list_captures.py` lists one level of capture folders under `~/Splatty/captures` (or another parent you pass). `--packable` keeps only folders whose `status` is `ready`, whose canonical ply is a non-empty file, and whose capture mode is not `cd_faces`, so a `processing`, `failed`, or `cd_faces` directory is not passed to pack by mistake. `Mac/train/pack_ready_capture_zip.py` checks that contract, rejects `captureMode` `cd_faces`, and writes `~/Splatty/exports/<capture>.zip`. Pass a `.zip` path to choose the file, or a directory (the capture's parent puts `<capture>.zip` next to the folder). The zip's top folder is the capture name and holds `meta.json`, `cover.jpg` when present, and the whole `splat/` tree. `raw/` is left out unless `--include-raw`, so the stills are not AirDropped by mistake. `depth/`, `sfm/`, masks, and `arkit/` stay on the Mac. Success prints the absolute zip path. AirDrop that zip to the phone's Files app. Importing it in the iPhone app is a later issue.
+**Mac → phone.** After finalize, `meta.status` is `ready` and `splat/<splatVersion>/splat.ply` is a non-empty file. `Mac/train/list_captures.py` lists one level of capture folders under `~/Splatty/captures` (or another parent you pass). `--packable` keeps only folders whose `status` is `ready`, whose canonical ply is a non-empty file, and whose capture mode is not `cd_faces`, so a `processing`, `failed`, or `cd_faces` directory is not passed to pack by mistake. `Mac/train/pack_ready_capture_zip.py` checks that contract, rejects `captureMode` `cd_faces`, and writes `~/Splatty/exports/<capture>.zip`. Pass a `.zip` path to choose the file, or a directory (the capture's parent puts `<capture>.zip` next to the folder). The zip's top folder is the capture name and holds `meta.json`, `cover.jpg` when present, and the whole `splat/` tree. `raw/` is left out unless `--include-raw`, so the stills are not AirDropped by mistake. `depth/`, `sfm/`, masks, and `arkit/` stay on the Mac. Success prints the absolute zip path. AirDrop that zip to the phone's Files app. Importing that zip inside the iPhone app is a later issue. A capture folder already at `Documents/Splatty/<capture>/` with `status=ready` and the canonical ply can be previewed without that importer.
 
-**Later.** A local HTTP (or other) sync between the phone and the Mac. Importing the ready zip in the iPhone app and rendering it with MetalSplatter are a later issue. Until a sync exists, AirDrop a Share .zip to the Mac (`unpack_capture_zip.py`) and AirDrop a ready zip back (`pack_ready_capture_zip.py`).
+**Later.** A local HTTP (or other) sync between the phone and the Mac. Importing the ready zip inside the iPhone app is a later issue. A capture folder that is already under `Documents/Splatty` with `status=ready` and `splat/<splatVersion>/splat.ply` can be previewed now (see [Preview](#preview-iphone)). Until a sync exists, AirDrop a Share .zip to the Mac (`unpack_capture_zip.py`) and AirDrop a ready zip back (`pack_ready_capture_zip.py`).
 
 ## Asset folder layout
 
@@ -32,7 +32,7 @@ YYYYMMDD_<slug>_<shortid>/
   depth/frame_00001.png      LiDAR only: 16-bit PNG, millimetres (0 = invalid), ~256×192
   depth/frame_00001_conf.png LiDAR only: 8-bit PNG, ARConfidenceLevel 0/1/2 (raw values)
   arkit/points3D.ply         seed points: ARKit feature points + LiDAR samples (binary PLY)
-  splat/v001/splat.ply       canonical preview (viewer shelf; iPhone import is later)
+  splat/v001/splat.ply       canonical gaussian. iPhone preview reads this when status is ready
   splat/v001/                also splat.splat, splat_raw.ply, model.ckpt, report.json, sparse/0
                              next train adds v002, v003, … (vNNN increments; not a fixed v001)
 ```
@@ -111,7 +111,22 @@ ARKit's: metres, +Y up (gravity), origin where the session started. Intrinsics c
 `category`: `figure | badge | brick | toy | cd | other`.
 `status`: `draft` (created, no shots) → `captured` → `processing` → `ready | failed`.
 
-The iPhone app writes `draft` and `captured`. Mac training writes the rest. `colmap_then_msplat.py` sets `processing` when a train starts. On success, `finalize_train_output.py` requires a non-empty `splat/vNNN/splat.ply` (copied there if the ply was written somewhere else), sets `status` to `ready`, and sets `splatVersion` to that folder name (`"v001"`, `"v002"`, …). `v001` is the first train; the next name is one past the highest `splat/vNNN` file or directory, through `v999`. A non-zero train exit, or a missing or empty ply, sets `status` to `failed` and does not claim `ready`. A failed retrain leaves older version folders in place and does not change `splatVersion` to a folder that has no ply. `captureMode` `cd_faces` is rejected and its `meta.json` is not modified. iPhone MetalSplatter preview is a later issue; it is not required for `status` to become `ready`. The collection viewer shelf lists any capture that contains `splat/vNNN/splat.ply`.
+The iPhone app writes `draft` and `captured`. Mac training writes the rest. `colmap_then_msplat.py` sets `processing` when a train starts. On success, `finalize_train_output.py` requires a non-empty `splat/vNNN/splat.ply` (copied there if the ply was written somewhere else), sets `status` to `ready`, and sets `splatVersion` to that folder name (`"v001"`, `"v002"`, …). `v001` is the first train; the next name is one past the highest `splat/vNNN` file or directory, through `v999`. A non-zero train exit, or a missing or empty ply, sets `status` to `failed` and does not claim `ready`. A failed retrain leaves older version folders in place and does not change `splatVersion` to a folder that has no ply. `captureMode` `cd_faces` is rejected and its `meta.json` is not modified. The iPhone preview reads that ready ply; it does not set `status`. The collection viewer shelf lists any capture that contains `splat/vNNN/splat.ply`.
+
+## Preview (iPhone)
+
+The object page shows **预览高斯点** only when `status` is `ready`, `splatVersion` is one path component (for example `v001`), and `splat/<splatVersion>/splat.ply` passes `SplatPreviewGate` in `SplattyCore`. The gate reads the file size and the PLY header, not the body, and not `raw/`.
+
+It refuses, with a message and without a blank success view:
+
+- not `ready`, missing `splatVersion`, or a `splatVersion` that contains a slash
+- missing, empty, truncated, or non-gaussian ply (the ARKit seed cloud `arkit/points3D.ply` is not a gaussian)
+- partial spherical harmonics (`f_rest_0` without `f_rest_0`…`f_rest_44`)
+- more than 2,000,000 vertices or a file larger than 256 MiB
+
+MetalSplatter 1.0.1 then loads an accepted ply. Drag orbits, pinch zooms, and a half-turn about Z matches MetalSplatter's usual upright correction for gaussian PLYs. The drawable's content scale is capped at 2 (a 393×852 pt portrait view is at most about 786×1704 pixels) and the frame rate is capped at 30 fps. A ply under the size cap is not downsampled; decoding can use several times the file size, and a low-memory device can still be jetsam-killed. Limits are the `SplatPreviewLimits.phone` values. The same file is what the collection viewer shelf lists; the browser viewer is separate (`viewer/README.md`).
+
+The app links MetalSplatter (MIT) and does not vendor it. See `LICENSES/README.md`. Zip import of a packed ready capture is still a separate issue.
 
 ### CD face captures
 

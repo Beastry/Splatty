@@ -22,6 +22,7 @@ struct ObjectDetailView: View {
     @State private var exportItem: ExportItem?
     @State private var exporting = false
     @State private var errorMessage: String?
+    @State private var previewRequest: SplatPreviewRequest?
 
     var body: some View {
         if let meta = store.asset(id: assetID) {
@@ -61,6 +62,9 @@ struct ObjectDetailView: View {
                 if let c = meta.capturedAt { LabeledContent("最后拍摄", value: c) }
                 if let d = meta.device { LabeledContent("设备", value: "\(d.identifier) · iOS \(d.systemVersion)") }
                 LabeledContent("文件夹") { Text(meta.folder).font(.caption.monospaced()).textSelection(.enabled) }
+            }
+            if meta.status == .ready {
+                previewSection(meta)
             }
             Section("拍摄") {
                 Button {
@@ -148,6 +152,9 @@ struct ObjectDetailView: View {
         .sheet(item: $exportItem) { item in
             ActivityView(items: [item.url])
         }
+        .fullScreenCover(item: $previewRequest) { request in
+            SplatPreviewView(url: request.url, relativePath: request.relativePath)
+        }
         .confirmationDialog("重拍会删除现有的 \(meta.counts.images) 张照片。", isPresented: $confirmReshoot,
                             titleVisibility: .visible) {
             Button("删除并重拍", role: .destructive) {
@@ -163,6 +170,29 @@ struct ObjectDetailView: View {
             Button("删除", role: .destructive) {
                 store.delete(meta)
                 dismiss()
+            }
+        }
+    }
+
+    /// Opens an on-disk gaussian only. This section does not train, run COLMAP, or upload.
+    @ViewBuilder
+    private func previewSection(_ meta: AssetMeta) -> some View {
+        let decision = SplatPreviewGate.decide(meta: meta, layout: store.layout(for: meta))
+        let version = meta.splatVersion?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let relative = AssetLayout.relativeSplatPLY(version: version)
+        Section("预览") {
+            switch decision {
+            case .open(let url, let vertices, _):
+                Button {
+                    previewRequest = SplatPreviewRequest(url: url, relativePath: relative)
+                } label: {
+                    Label("预览高斯点 · \(vertices.formatted()) 点", systemImage: "rotate.3d")
+                }
+                Text(relative).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                Text("只打开磁盘上的 splat.ply。不会训练，不会跑 COLMAP，也不会上传。")
+                    .font(.caption).foregroundStyle(.secondary)
+            case .unavailable(let block):
+                Text(block.message).foregroundStyle(.red).font(.caption)
             }
         }
     }
@@ -204,4 +234,10 @@ struct ObjectDetailView: View {
 
 extension CaptureController: Identifiable {
     nonisolated var id: ObjectIdentifier { ObjectIdentifier(self) }
+}
+
+private struct SplatPreviewRequest: Identifiable {
+    let url: URL
+    let relativePath: String
+    var id: String { url.path }
 }
