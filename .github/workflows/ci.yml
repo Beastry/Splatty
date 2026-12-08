@@ -38,3 +38,11 @@ jobs:
           python3 Mac/train/test_finalize_train_output.py
           python3 Mac/train/test_pack_ready_capture_zip.py
           python3 Mac/train/test_list_captures.py
+
+  app-icon:
+    name: AppIcon asset integrity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check AppIcon files exist and are non-empty
+        run: python3 scripts/check_appicon.py

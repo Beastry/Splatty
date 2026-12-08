@@ -153,4 +153,4 @@ whether msplat's result looks aligned.
 - Exposure lock depends on the device exposing `configurableCaptureDeviceForPrimaryCamera`.
 - Turntable mode is in the app (the object rotates and the phone stays still). Listing and packing a trained capture on the Mac is described in Mac/train/README.md.
 - Blur check is a motion model (angular/linear speed × exposure), not an image sharpness metric.
-- No app icon artwork yet (empty AppIcon set → Xcode warning).
+- App icon artwork is provided in `AppIcon.appiconset` (1024×1024 universal iOS slot). How it looks on a device home screen still depends on the phone.
