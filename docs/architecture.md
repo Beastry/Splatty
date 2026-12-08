@@ -4,8 +4,8 @@
 
 1. **Capture (iPhone)** — guided orbit + elevation; lock AE/AF; store images + ARKit poses/intrinsics.
 2. **Transfer** — AirDrop the Share .zip, then unpack it with `Mac/train/unpack_capture_zip.py` (see [Transfer](#transfer)). Local HTTP sync is later.
-3. **Train (Mac mini)** — [msplat](https://github.com/rayanht/msplat) (Metal, Apple Silicon); export `.ply` / `.spz`.
-4. **Preview (iPhone)** — import splat; render with MetalSplatter; update asset status `ready`.
+3. **Train (Mac mini)** — [msplat](https://github.com/rayanht/msplat) (Metal, Apple Silicon); export `.ply` / `.spz` to `splat/vNNN/splat.ply`. `Mac/train/colmap_then_msplat.py` calls `Mac/train/finalize_train_output.py`, which sets `meta.status` to `processing`, then `ready` or `failed`.
+4. **Preview (iPhone)** — MetalSplatter import is a later issue. `status` `ready` is written on the Mac when the canonical ply is in place; the phone preview is not the component that sets it.
 
 ## Transfer
 
@@ -30,8 +30,9 @@ YYYYMMDD_<slug>_<shortid>/
   depth/frame_00001.png      LiDAR only: 16-bit PNG, millimetres (0 = invalid), ~256×192
   depth/frame_00001_conf.png LiDAR only: 8-bit PNG, ARConfidenceLevel 0/1/2 (raw values)
   arkit/points3D.ply         seed points: ARKit feature points + LiDAR samples (binary PLY)
-  splat/
-    v001/                    trained splat + cover preview (Mac mini, later)
+  splat/v001/splat.ply       canonical preview (viewer shelf; iPhone import is later)
+  splat/v001/                also splat.splat, splat_raw.ply, model.ckpt, report.json, sparse/0
+                             next train adds v002, v003, … (vNNN increments; not a fixed v001)
 ```
 
 > Changed from the first draft (`sfm/` + `arkit/frames.json`): msplat's Nerfstudio loader only
@@ -107,6 +108,8 @@ ARKit's: metres, +Y up (gravity), origin where the session started. Intrinsics c
 
 `category`: `figure | badge | brick | toy | cd | other`.
 `status`: `draft` (created, no shots) → `captured` → `processing` → `ready | failed`.
+
+The iPhone app writes `draft` and `captured`. Mac training writes the rest. `colmap_then_msplat.py` sets `processing` when a train starts. On success, `finalize_train_output.py` requires a non-empty `splat/vNNN/splat.ply` (copied there if the ply was written somewhere else), sets `status` to `ready`, and sets `splatVersion` to that folder name (`"v001"`, `"v002"`, …). `v001` is the first train; the next name is one past the highest `splat/vNNN` file or directory, through `v999`. A non-zero train exit, or a missing or empty ply, sets `status` to `failed` and does not claim `ready`. A failed retrain leaves older version folders in place and does not change `splatVersion` to a folder that has no ply. `captureMode` `cd_faces` is rejected and its `meta.json` is not modified. iPhone MetalSplatter preview is a later issue; it is not required for `status` to become `ready`. The collection viewer shelf lists any capture that contains `splat/vNNN/splat.ply`.
 
 ### CD face captures
 
