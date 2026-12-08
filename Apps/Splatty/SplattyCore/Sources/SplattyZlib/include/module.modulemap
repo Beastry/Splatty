@@ -1,0 +1,4 @@
+module SplattyZlib {
+    header "splatty_zlib.h"
+    export *
+}
