@@ -151,6 +151,6 @@ whether msplat's result looks aligned.
 - ARKit poses drift a little over long captures; a re-shoot always starts a fresh ARKit
   world (no resume across sessions — poses would not share a frame).
 - Exposure lock depends on the device exposing `configurableCaptureDeviceForPrimaryCamera`.
-- No turntable mode (ARKit assumes the object is static and you move).
+- Turntable mode is in the app (the object rotates and the phone stays still). Listing and packing a trained capture on the Mac is described in Mac/train/README.md.
 - Blur check is a motion model (angular/linear speed × exposure), not an image sharpness metric.
 - No app icon artwork yet (empty AppIcon set → Xcode warning).
