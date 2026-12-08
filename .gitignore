@@ -24,6 +24,8 @@ __pycache__/
 *.ply
 *.spz
 *.psht
+# Sample splats for the local Collection viewer.
+!viewer/fixtures/**/*.ply
 
 # Secrets / local
 .env

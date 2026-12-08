@@ -25,6 +25,9 @@ Mac/train/colmap_then_msplat.sh <capture> --remask --drop-inconsistent --eval
 
 Defaults: SIFT at 4096 px, 1/2-res training, 15k iterations, black background when masked.
 
+A `captureMode` of `cd_faces` is refused. Those folders are jewel-case photos
+(`faces/*.jpg` + `model.glb`) and are not trained. See `docs/cd-capture.md`.
+
 Stages:
 
 1. Masks: `masks/` from the app, `--mask DIR`, or `--remask` (rembg BiRefNet, 1/2-res input).
