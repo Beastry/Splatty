@@ -11,7 +11,16 @@ let package = Package(
         .library(name: "SplattyCore", targets: ["SplattyCore"]),
     ],
     targets: [
-        .target(name: "SplattyCore"),
+        .target(
+            name: "SplattyZlib",
+            path: "Sources/SplattyZlib",
+            publicHeadersPath: "include",
+            linkerSettings: [.linkedLibrary("z")]
+        ),
+        .target(
+            name: "SplattyCore",
+            dependencies: ["SplattyZlib"]
+        ),
         .testTarget(name: "SplattyCoreTests", dependencies: ["SplattyCore"]),
     ]
 )

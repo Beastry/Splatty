@@ -44,6 +44,11 @@ struct ObjectDetailView: View {
             Section("信息") {
                 LabeledContent("类别", value: meta.category.label)
                 LabeledContent("状态") { StatusBadge(status: meta.status) }
+                if meta.status == .ready {
+                    LabeledContent("splatVersion", value: meta.splatVersion ?? "—")
+                    Text("训练结果已在手机上（ready\(meta.splatVersion.map { " · \($0)" } ?? "")）。用下面的「预览高斯点」打开这个 splat。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if let mode = meta.captureMode {
                     LabeledContent("拍摄方式", value: mode.label)
                 }

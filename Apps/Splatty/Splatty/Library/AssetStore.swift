@@ -68,6 +68,21 @@ final class AssetStore {
         }
     }
 
+    /// Import a Mac ready zip (`pack_ready_capture_zip.py`) into this library.
+    ///
+    /// Same-name policy lives in `ReadyZipImporter`: an existing folder throws
+    /// `ReadyZipImportError.alreadyExists` and is left untouched. Call again with
+    /// `replaceExisting: true` only after the user confirms 替换.
+    /// This does not accept a Share.zip capture pack as a training input.
+    func importReadyZip(from url: URL, replaceExisting: Bool) async throws -> AssetMeta {
+        let root = rootURL
+        let result = try await Task.detached(priority: .userInitiated) {
+            try ReadyZipImporter.importArchive(at: url, into: root, replaceExisting: replaceExisting)
+        }.value
+        reload()
+        return result.meta
+    }
+
     func delete(_ meta: AssetMeta) {
         do {
             try FileManager.default.removeItem(at: layout(for: meta).root)

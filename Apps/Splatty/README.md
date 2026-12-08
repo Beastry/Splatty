@@ -71,8 +71,9 @@ ARKit capture itself needs a real device (the simulator has no camera / ARKit tr
 ## What the app does
 
 **Library** — list of objects (cover, name, category, view count, status). `+` creates an
-object (name + category: figure / badge / brick / toy / other); swipe or the detail page
-deletes it (with confirmation).
+object (name + category: figure / badge / brick / toy / other) or imports a Mac ready zip;
+swipe or the detail page deletes it (with confirmation). A ready object shows `ready` and
+its `splatVersion` (for example `v001`). The object page previews that ply (see Preview).
 
 **光盘封面** is a third 拍摄方式: front, back, and spine of a jewel case, optional disc. Export is allowed after the three faces; the disc never blocks it. Files are `faces/*.jpg` and `model.glb` (no COLMAP, no 3DGS). See [`docs/cd-capture.md`](../../docs/cd-capture.md).
 
@@ -109,6 +110,21 @@ The folder is also visible in **Files → On My iPhone → Splatty → Splatty**
 (`UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace`), and in Finder when the
 phone is connected by cable.
 
+**Import a trained splat** — Library **+** → **导入训练结果**, or open a `.zip` from Files.
+Pick the ready zip AirDropped from the Mac (`Mac/train/pack_ready_capture_zip.py`). The
+app checks that the zip extracts, that after one wrapper folder `meta.json` parses with
+`status` `ready` and `splatVersion` `vNNN`, and that `splat/<splatVersion>/splat.ply` is a
+non-empty file. `captureMode` `cd_faces` is rejected. A Share .zip (the capture pack with
+`transforms.json` and `raw/`) is not accepted on this path. The folder is written to
+`Documents/Splatty/<folder>/`, where `<folder>` is `meta.folder` when that name is a single
+safe path component, otherwise the zip's top-level folder name. **If that folder already
+exists, import stops and asks before replacing it.** Confirming **替换** swaps in the new
+folder only after the zip has been validated in a temporary directory. A failed zip does
+not delete or half-write the existing one. The library then shows the name, the cover when
+the zip had `cover.jpg`, status `ready`, and the splat version. Relaunch reads the same
+`meta.json`. The row shows `ready` and the splat version. The existing **预览高斯点**
+button opens the imported ply; this import path does not change that preview.
+
 ## On-disk format
 
 See [`docs/architecture.md`](../../docs/architecture.md). Short version:
@@ -121,6 +137,7 @@ Documents/Splatty/20261017_pikachu_k7m2qx/
   raw/frame_00001.jpg
   depth/frame_00001.png  depth/frame_00001_conf.png   (LiDAR only)
   arkit/points3D.ply
+  splat/v001/splat.ply   # written by a Mac ready-zip import; preview reads it when status is ready
 ```
 
 On the Mac mini (once unzipped): `msplat-train ~/Splatty/20261017_pikachu_k7m2qx -n 7000`
@@ -174,7 +191,7 @@ Numbers live in `SplatPreviewLimits.phone` (`SplattyCore`). The app reads them; 
 | Devices | Needs Metal. `UIRequiredDeviceCapabilities` already requires arm64. MetalSplatter traps on Intel (`x86_64`); this app does not run there. |
 | What you need on the phone | `meta.json` with `status=ready` and `splatVersion`, plus `splat/<splatVersion>/splat.ply`. Not the `raw/` photo set. |
 
-Put a finished capture in place with the Files app or a cable copy of that ply (and `meta.json`). Zip import is a separate change.
+Put a finished capture in place with the Files app, a cable copy of that ply (and `meta.json`), or **导入训练结果**. The preview still only opens a ply that is already on disk.
 
 ## Known limits / unverified
 
@@ -194,3 +211,4 @@ Put a finished capture in place with the Files app or a cable copy of that ply (
 - Turntable mode is in the app (the object rotates and the phone stays still). Listing and packing a trained capture on the Mac is described in Mac/train/README.md.
 - Blur check is a motion model (angular/linear speed × exposure), not an image sharpness metric.
 - App icon artwork is provided in `AppIcon.appiconset` (1024×1024 universal iOS slot). How it looks on a device home screen still depends on the phone.
+- Importing a Mac ready zip writes the folder and refreshes the library. It does not change the MetalSplatter preview; **预览高斯点** opens the ply after import.

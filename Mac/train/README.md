@@ -37,7 +37,7 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    Each row includes the absolute path. Pass a packable path to the next step. A missing parent exits non-zero. Zero rows after the filter still exits 0 unless you pass `--require-any`. Details are under [List captures](#list-captures).
 
-6. Pack the ready capture and AirDrop the zip back to the phone (no GPU). iPhone import is a later issue:
+6. Pack the ready capture and AirDrop the zip back to the phone (no GPU). On the iPhone, Library **+** → **导入训练结果** (see `Apps/Splatty/README.md`). A folder already on the phone with `status=ready` and the canonical ply can be previewed in the app:
 
    ```bash
    python3 Mac/train/pack_ready_capture_zip.py /absolute/path/from/list_captures
@@ -127,7 +127,7 @@ point `splatVersion` at a folder that has no ply.
 
 `captureMode` `cd_faces` is rejected and its `meta.json` is not modified.
 
-The iPhone object page previews `splat/<splatVersion>/splat.ply` when that folder is already on the phone and `status` is `ready` (`docs/architecture.md`). In-app zip import is still a later issue. The collection viewer shelf
+The iPhone object page previews `splat/<splatVersion>/splat.ply` when that folder is already on the phone and `status` is `ready` (`docs/architecture.md`). The library imports a packed ready zip (Library **+** → **导入训练结果**). The collection viewer shelf
 already lists a capture that contains `splat/vNNN/splat.ply` (`viewer/README.md`).
 Pack that folder for AirDrop with `pack_ready_capture_zip.py` (after [List captures](#list-captures)).
 
@@ -177,7 +177,7 @@ python3 Mac/train/test_list_captures.py
 Run `list_captures.py --packable` first, then pack one of those paths.
 `pack_ready_capture_zip.py` is the Mac → phone side of Transfer. It checks a
 finalized capture and zips the preview files so you can AirDrop them to the phone.
-In-app import of this zip is a later issue. A capture folder already on the phone, with `status=ready` and the canonical ply, can be previewed in the app.
+The iPhone app imports that zip into the library. A capture folder already on the phone, with `status=ready` and the canonical ply, can be previewed in the app.
 
 ```bash
 python3 Mac/train/pack_ready_capture_zip.py <capture> [output.zip | output_dir] [--include-raw]
