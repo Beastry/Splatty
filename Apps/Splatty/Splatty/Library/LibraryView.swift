@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(AssetStore.self) private var store
     @State private var showingNew = false
     @State private var showingImporter = false
+    @State private var showingLan = false
     @State private var pendingDelete: AssetMeta?
     @State private var path: [String] = []
     @State private var pendingZip: URL?
@@ -26,6 +27,7 @@ struct LibraryView: View {
                     } actions: {
                         Button("新建物体") { showingNew = true }.buttonStyle(.borderedProminent)
                         Button("导入训练结果") { showingImporter = true }
+                        Button("从局域网导入") { showingLan = true }
                     }
                 } else {
                     List {
@@ -49,10 +51,11 @@ struct LibraryView: View {
                     Menu {
                         Button("新建物体", systemImage: "plus") { showingNew = true }
                         Button("导入训练结果", systemImage: "square.and.arrow.down") { showingImporter = true }
+                        Button("从局域网导入", systemImage: "network") { showingLan = true }
                     } label: {
                         Label("新建或导入", systemImage: "plus")
                     }
-                    .disabled(importBusy)
+                    .disabled(importBusy || conflict != nil)
                 }
             }
             .overlay {
@@ -86,6 +89,12 @@ struct LibraryView: View {
                 }
             }
             .onAppear { store.reload() }
+            .sheet(isPresented: $showingLan) {
+                LanImportSheet { url in
+                    showingLan = false
+                    Task { await importDownloaded(url) }
+                }
+            }
             .fileImporter(isPresented: $showingImporter, allowedContentTypes: [.zip], allowsMultipleSelection: false) { result in
                 switch result {
                 case .failure(let error):
@@ -126,6 +135,15 @@ struct LibraryView: View {
             guard url.pathExtension.lowercased() == "zip" else { return }
             Task { await importPicked(url) }
         }
+    }
+
+    /// The sheet already saved a complete zip in a temp file. Same-name policy
+    /// matches a file import: refuse first, replace only after 替换.
+    private func importDownloaded(_ url: URL) async {
+        discardPendingZip()
+        replaceChosen = false
+        pendingZip = url
+        await commitImport(replace: false)
     }
 
     /// Copy the picked zip while its security scope is open, then import it.

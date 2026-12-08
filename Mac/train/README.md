@@ -45,13 +45,22 @@ turntable captures (object rotates, phone still), where ARKit world poses are wr
 
    The default zip is `~/Splatty/exports/<capture>.zip`. Details are under [Pack a ready capture](#pack-a-ready-capture).
 
-Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory; list: ready, failed, bad meta, and cd_faces folders):
+7. Or, on a trusted LAN, serve the packable captures and import one on the phone (no Bonjour, no GPU). The default listen address is loopback. Pass this Mac's LAN address so the phone can connect:
+
+   ```bash
+   python3 Mac/train/serve_captures_http.py --host 192.168.1.10 --port 8787
+   ```
+
+   The process prints `listening on http://192.168.1.10:8787/captures`. On the iPhone, Library **+** → **从局域网导入**, and type `http://192.168.1.10:8787` (the root, not `/captures`). Details and the `--bind-all` warning are under [Serve captures on the LAN](#serve-captures-on-the-lan).
+
+Check only, without a phone, GPU, or the training env (unpack: 2 tiny JPEGs plus failure cases; finalize: a fake `splat.ply` and `meta.json`; pack: a fake ready directory; list: ready, failed, bad meta, and cd_faces folders; HTTP: a temp captures directory, urllib, and curl):
 
 ```bash
 python3 Mac/train/test_unpack_capture_zip.py
 python3 Mac/train/test_finalize_train_output.py
 python3 Mac/train/test_pack_ready_capture_zip.py
 python3 Mac/train/test_list_captures.py
+python3 Mac/train/test_serve_captures_http.py
 ```
 
 ## Setup (once, no sudo)
@@ -216,6 +225,33 @@ Share .zip. Feed it that zip, not this ready zip.
 
 ```bash
 python3 Mac/train/test_pack_ready_capture_zip.py
+```
+
+## Serve captures on the LAN
+
+`serve_captures_http.py` is the optional Mac → phone path when both machines are on a trusted LAN. It does not train, does not advertise itself with Bonjour, and does not accept uploads. AirDrop still works when you are not on that network.
+
+```bash
+python3 Mac/train/serve_captures_http.py [parent] [--host ADDRESS] [--port PORT] [--bind-all]
+```
+
+`parent` defaults to `~/Splatty/captures`, the same directory `list_captures.py` reads. The default bind is **`127.0.0.1:8787`**, which only this Mac can open (the collection viewer already uses port 8765). Pass `--host` with this Mac's LAN address, for example `192.168.1.10`, and tell the phone that exact URL. `--port 0` asks the OS for a free port; the printed line is the URL to type.
+
+`0.0.0.0` and `::` are refused. `--bind-all` is the explicit switch that listens on every IPv4 interface. It prints a warning on stderr: this server has **no authentication and no TLS**. Anyone who can reach the port can list and download ready captures. Use it only on a trusted LAN. The phone must use the Mac's LAN IP, not `0.0.0.0`. Do not forward the port to the public internet.
+
+On success the process prints one stdout line, `listening on http://<host>:<port>/captures`, and serves until Ctrl-C (SIGINT) or SIGTERM, then exits 0. A missing parent, a refused wildcard bind, or a port that cannot be bound exits 1 and prints `error:` plus the reason on stderr. A bad flag (for example `--port no`) exits 2.
+
+Endpoints:
+
+- `GET /captures` — JSON array of the same objects as `list_captures.py --packable --json`, plus `download`. `download` is `/captures/<name>.zip` with the folder name percent-encoded. `processing`, `failed`, `cd_faces`, hidden directories, and symlinks are not in the list.
+- `GET /captures/<name>.zip` — a ready zip from `pack_ready_capture_zip.pack` with `include_raw` left false. The zip holds `meta.json`, `cover.jpg` when present, and `splat/`. `raw/` is not included, and a query string cannot turn it on. A missing name is 404. A directory that fails the pack contract, including `cd_faces`, is 422 with a short `error:` text body. The capture directory is not modified.
+
+Stderr gets one short line per request (time, request line, status). Response bodies, zip bytes, and image files are not logged.
+
+On the iPhone, Library **+** → **从局域网导入**, type `http://<lan-address>:<port>`, pick a row, and the app hands the zip to the same importer as **导入训练结果**. The list waits up to 20 seconds. A zip waits up to 3 minutes, because the Mac packs `splat/` before the first byte. See `Apps/Splatty/README.md`.
+
+```bash
+python3 Mac/train/test_serve_captures_http.py
 ```
 
 ## First pilot (2026-10-17, M4 Pro, 47 × 4032×3024, orbit, no masks)
