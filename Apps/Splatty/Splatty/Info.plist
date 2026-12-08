@@ -28,6 +28,16 @@
 	<true/>
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- Typed http://ip:port for LAN import. ATS blocks cleartext IP literals unless arbitrary loads are allowed. Trusted LAN only. No Bonjour. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Splatty downloads a trained capture from the LAN address you type. Trusted network only; the transfer is not encrypted. / Splatty 从你输入的局域网地址下载 Mac 上的训练结果。仅用于受信局域网，传输没有加密。</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
 	<string>Splatty uses the camera and ARKit to capture multi-view photos and poses of your collectibles for 3D Gaussian Splatting. / Splatty 使用相机和 ARKit 拍摄收藏品的多视角照片与位姿，用于生成 3D 高斯溅射模型。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

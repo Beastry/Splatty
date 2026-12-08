@@ -71,9 +71,10 @@ ARKit capture itself needs a real device (the simulator has no camera / ARKit tr
 ## What the app does
 
 **Library** — list of objects (cover, name, category, view count, status). `+` creates an
-object (name + category: figure / badge / brick / toy / other) or imports a Mac ready zip;
-swipe or the detail page deletes it (with confirmation). A ready object shows `ready` and
-its `splatVersion` (for example `v001`). The object page previews that ply (see Preview).
+object (name + category: figure / badge / brick / toy / other), imports a Mac ready zip,
+or pulls one from a trusted LAN; swipe or the detail page deletes it (with confirmation).
+A ready object shows `ready` and its `splatVersion` (for example `v001`). The object page
+previews that ply (see Preview).
 
 **光盘封面** is a third 拍摄方式: front, back, and spine of a jewel case, optional disc. Export is allowed after the three faces; the disc never blocks it. Files are `faces/*.jpg` and `model.glb` (no COLMAP, no 3DGS). See [`docs/cd-capture.md`](../../docs/cd-capture.md).
 
@@ -125,6 +126,28 @@ the zip had `cover.jpg`, status `ready`, and the splat version. Relaunch reads t
 `meta.json`. The row shows `ready` and the splat version. The existing **预览高斯点**
 button opens the imported ply; this import path does not change that preview.
 
+**Import from the LAN** — Library **+** → **从局域网导入** (also on an empty library).
+On the Mac, `python3 Mac/train/serve_captures_http.py --host <lan-ip> --port 8787` prints
+`listening on http://<lan-ip>:8787/captures`. Type `http://<lan-ip>:8787` into the sheet
+(the server root; a trailing `/captures` is accepted and stripped). The app does not
+browse Bonjour. It fetches `GET /captures`, you pick a row, and it downloads
+`/captures/<name>.zip` into a temp file. That file is passed to the same
+`ReadyZipImporter` as **导入训练结果**, including the same-name rule: refuse first,
+replace only after you confirm **替换**. The list waits 20 seconds. The zip waits 3
+minutes, because the Mac packs `splat/` before sending the first byte.
+
+Failures stay out of the library. A timeout, a non-JSON list, an HTTP error (including
+a `cd_faces` or not-ready capture), a body that is not a zip, or a zip that fails
+validation shows a readable message and does not leave a half-written folder. The sheet
+says the transfer is plaintext and only for a trusted LAN. The last typed address is
+kept in `UserDefaults` on the phone (`splatty.lanBaseURL`).
+
+iOS App Transport Security blocks cleartext `http://` to a numeric IP unless the app
+allows it. `Info.plist` sets `NSAllowsArbitraryLoads` and `NSAllowsLocalNetworking`
+for this typed address, and `NSLocalNetworkUsageDescription` for the local-network
+prompt. There is no TLS certificate and no account. Do not point the phone at a server
+you do not trust.
+
 ## On-disk format
 
 See [`docs/architecture.md`](../../docs/architecture.md). Short version:
@@ -163,6 +186,7 @@ Use a matte, textured object on a textured surface, soft light. Ideally test on 
 - [ ] Done → library shows cover, view count, status `captured`
 - [ ] Files app → On My iPhone → Splatty → folder contains `raw/`, `transforms.json`,
       `meta.json`, `arkit/points3D.ply` (+ `depth/` on LiDAR)
+- [ ] Same LAN: Mac `serve_captures_http.py --host <LAN-IP>`, phone **从局域网导入**, type the printed `http://host:port`, import one ready capture. A wrong address or a `cd_faces` zip shows a readable error and does not create a library folder
 - [ ] Share .zip → AirDrop to the Mac → unzip → `python3 -m json.tool transforms.json` is valid,
       image count = frame count, open `points3D.ply` in MeshLab/Blender: points sit around the object
 - [ ] Mac: `msplat-train <folder> -n 2000` starts and converges to something recognisable
@@ -212,3 +236,4 @@ Put a finished capture in place with the Files app, a cable copy of that ply (an
 - Blur check is a motion model (angular/linear speed × exposure), not an image sharpness metric.
 - App icon artwork is provided in `AppIcon.appiconset` (1024×1024 universal iOS slot). How it looks on a device home screen still depends on the phone.
 - Importing a Mac ready zip writes the folder and refreshes the library. It does not change the MetalSplatter preview; **预览高斯点** opens the ply after import.
+- LAN import (**从局域网导入**) is plaintext HTTP with no login and no Bonjour. The Mac server defaults to `127.0.0.1` and refuses `0.0.0.0` unless `--bind-all`. The iOS UI for this path was not compiled or run on a device or simulator in the change that added it; `SplattyCore` tests cover the URL, the JSON list, the download, and the handoff to `ReadyZipImporter`.
